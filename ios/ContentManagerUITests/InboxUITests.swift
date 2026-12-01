@@ -31,12 +31,11 @@ final class InboxUITests: XCTestCase {
         let mark = app.buttons["detail.markShared"]
         reveal(mark, in: app)
         mark.tap()
-        let confirm = app.buttons["detail.confirmShared"]
-        if confirm.waitForExistence(timeout: 2) {
-            confirm.tap()
-        } else {
-            app.alerts.buttons["Mark as shared"].tap()
-        }
+        let alert = app.alerts["Mark draft as shared?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let confirmActions = alert.buttons.matching(identifier: "detail.confirmShared")
+        let confirm = try XCTUnwrap(confirmActions.allElementsBoundByIndex.first(where: { $0.isHittable }))
+        confirm.tap()
         let shared = app.buttons["inbox.status.shared"]
         XCTAssertTrue(shared.waitForExistence(timeout: 5))
         shared.tap()
