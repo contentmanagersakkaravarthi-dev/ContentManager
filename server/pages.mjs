@@ -1,10 +1,10 @@
 const escape = (value) => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
 
 export function publicPage(path, env) {
-  const contact = env.SUPPORT_EMAIL || env.OWNER_EMAIL || "";
-  const email = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(contact)
-    ? '<a href="mailto:' + escape(encodeURI(contact)) + '">' + escape(contact) + '</a>'
-    : "the administrator who invited you";
+  const supportEmail = env.SUPPORT_EMAIL || "";
+  const contact = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(supportEmail)
+    ? '<a href="mailto:' + escape(encodeURI(supportEmail)) + '">' + escape(supportEmail) + '</a>'
+    : "your workspace administrator";
   const pages = {
     "/": {
       title: "Content Manager",
@@ -12,11 +12,11 @@ export function publicPage(path, env) {
     },
     "/support": {
       title: "Support",
-      body: '<p>For help with Content Manager, contact ' + email + '.</p><h2>Getting into your workspace</h2><p>Enter the workspace address provided by your administrator and use the email registered for that workspace. Open the most recent verification email and enter its code in the app.</p><h2>Finding and sharing drafts</h2><p>Open Ready and pull down to refresh. Choose a draft to open the X composer or the iPhone share sheet. If the destination omits the caption, use Copy text and paste it there. After you post, return to the draft and mark it shared.</p><h2>Privacy and deletion requests</h2><p>For access, correction or deletion of your workspace data, contact ' + email + ' from your registered email.</p>',
+      body: '<p>For help with Content Manager, contact ' + contact + '.</p><h2>Getting into your workspace</h2><p>Enter the workspace address provided by your administrator and use the email registered for that workspace. Open the most recent verification email and enter its code in the app.</p><h2>Finding and sharing drafts</h2><p>Open Ready and pull down to refresh. Choose a draft to open the X composer or the iPhone share sheet. If the destination omits the caption, use Copy text and paste it there. After you post, return to the draft and mark it shared.</p><h2>Privacy and deletion requests</h2><p>For access, correction or deletion of your workspace data, contact ' + contact + ' from your registered email.</p>',
     },
     "/privacy": {
       title: "Privacy policy",
-      body: '<p>Content Manager is a private workspace for social post drafts. The workspace operator can be contacted at ' + email + '.</p><h2>Information used</h2><p>The workspace stores the invited email address and account ID, profile names and handles, draft text, source links, image references or uploaded images, timestamps and the status you select. These are used to authenticate you, organise your inbox and prepare posts.</p><h2>Where it goes</h2><p>Vercel hosts the service. Supabase handles authentication, draft storage and uploaded images. The configured email provider delivers sign-in codes. Hosting and authentication providers may process technical request data, including IP addresses and timestamps. When you use the ChatGPT connection, it can read your profiles and drafts and save content under your authorisation.</p><p>Opening a source or loading a linked external image contacts that website. Copy text uses the device clipboard. Opening X passes the prepared text and link to the composer. Choosing a destination in the share sheet gives that app the items you select. Each destination applies its own privacy practices.</p><h2>Retention and control</h2><p>Authentication tokens are stored in the iPhone Keychain and removed from the app when you sign out. Drafts and uploaded images remain in your workspace until removed by the operator. Archiving changes where a draft appears. Contact ' + email + ' for access or deletion requests. Infrastructure backups follow the providers’ retention settings.</p><p>The app includes no advertising or analytics SDKs and does not track activity across other companies’ apps.</p>',
+      body: '<p>Content Manager is a private workspace for social post drafts. For privacy questions, contact ' + contact + '.</p><h2>Information used</h2><p>The workspace stores the invited email address and account ID, profile names and handles, draft text, source links, image references or uploaded images, timestamps and the status you select. These are used to authenticate you, organise your inbox and prepare posts.</p><h2>Where it goes</h2><p>Vercel hosts the service. Supabase handles authentication, draft storage and uploaded images. The configured email provider delivers sign-in codes. Hosting and authentication providers may process technical request data, including IP addresses and timestamps. When you use the ChatGPT connection, it can read your profiles and drafts and save content under your authorisation.</p><p>Opening a source or loading a linked external image contacts that website. Copy text uses the device clipboard. Opening X passes the prepared text and link to the composer. Choosing a destination in the share sheet gives that app the items you select. Each destination applies its own privacy practices.</p><h2>Retention and control</h2><p>Authentication tokens are stored in the iPhone Keychain and removed from the app when you sign out. Drafts and uploaded images remain in your workspace until removed by the operator. Archiving changes where a draft appears. Contact ' + contact + ' for access or deletion requests. Infrastructure backups follow the providers’ retention settings.</p><p>The app includes no advertising or analytics SDKs and does not track activity across other companies’ apps.</p>',
     },
   };
   const page = pages[path];

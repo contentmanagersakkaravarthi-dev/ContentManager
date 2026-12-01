@@ -63,8 +63,9 @@ export async function handleRest(request, { auth, store }) {
     const actor = await auth.authenticate(token(request));
     if (actor.clientId != null) throw new AppError(403, "forbidden", "This endpoint requires a mobile sign-in.");
     if (path === "/api/profiles") {
-      if (request.method !== "GET") return methods("GET");
-      return json({ profiles: await store.listProfiles(actor) });
+      if (request.method === "GET") return json({ profiles: await store.listProfiles(actor) });
+      if (request.method === "POST") return json({ profile: await store.createProfile(actor, await input(request)) }, 201);
+      return methods("GET, POST");
     }
     if (draftPath) {
       const id = uuid(draftPath[1]);
