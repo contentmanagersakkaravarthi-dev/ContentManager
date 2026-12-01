@@ -1,0 +1,3 @@
+Explore the example inbox, open the model-card draft and use Share draft with image. Check the preview for its image, cancel sharing and confirm the draft is still Ready.
+
+Sign in to your own workspace with its URL and email code. Use ChatGPT to save a draft, refresh the iPhone inbox, and compare the text, source link and image. Open X with the text and source link or choose LinkedIn in the iOS share sheet. Verify the destination account and finish posting there. After posting, mark the draft shared and confirm it appears under Shared.

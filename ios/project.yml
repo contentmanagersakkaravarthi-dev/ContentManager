@@ -1,0 +1,55 @@
+name: ContentManager
+options:
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: "$(CM_TEAM_ID)"
+    CM_BUNDLE_ID: local.contentmanager.inbox
+    CM_BUILD_NUMBER: "1"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "$(CM_BUILD_NUMBER)"
+targets:
+  ContentManager:
+    type: application
+    platform: iOS
+    sources:
+      - path: ContentManager
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(CM_BUNDLE_ID)"
+        INFOPLIST_FILE: Config/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: YES
+  ContentManagerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ContentManagerUITests]
+    dependencies:
+      - target: ContentManager
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: "$(CM_BUNDLE_ID).uitests"
+        TEST_TARGET_NAME: ContentManager
+schemes:
+  ContentManager:
+    build:
+      targets:
+        ContentManager: all
+        ContentManagerUITests: [test]
+    test:
+      targets:
+        - ContentManagerUITests
+      gatherCoverageData: false
+    archive:
+      config: Release

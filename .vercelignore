@@ -1,0 +1,14 @@
+.git
+.github
+ios
+tests
+docs
+supabase
+scripts
+artifacts
+generated_images
+.env*
+*.zip
+
+node_modules
+.next

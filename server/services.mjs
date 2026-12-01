@@ -1,0 +1,152 @@
+import { AppError, emailAddress, invalid, normalizeDraft, normalizeList, normalizeProfile, statusValue, uuid } from "./domain.mjs";
+
+const profileFields = "id,name,platform,handle";
+const draftFields = "id,profile_id,title,body,source_url,image_url,status,created_at,updated_at";
+const denied = () => new AppError(403, "forbidden", "This account does not have access to this workspace.");
+const noDraft = () => new AppError(404, "not_found", "Draft not found.");
+
+export async function draftPage(store, actor, input = {}) {
+  const { limit } = normalizeList(input);
+  const rows = await store.listDrafts(actor, input, { lookahead: true });
+  if (rows.length <= limit) return { drafts: rows, next_cursor: null };
+  const drafts = rows.slice(0, limit);
+  const last = drafts.at(-1);
+  const next_cursor = Buffer.from(`${last.created_at}~${last.id}`).toString("base64url");
+  return { drafts, next_cursor };
+}
+
+export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
+  const { SUPABASE_URL: endpoint, SUPABASE_ANON_KEY: key, OWNER_EMAIL: configuredOwner } = env;
+  if (!endpoint || !key || !configuredOwner) throw new AppError(503, "not_configured", "The workspace is not configured.");
+  const base = new URL(endpoint);
+  if (base.username || base.password || base.search || base.hash ||
+      (base.protocol !== "https:" && !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)))) {
+    throw new AppError(503, "not_configured", "Invalid workspace service URL.");
+  }
+  const owner = emailAddress(configuredOwner);
+
+  async function call(path, { method = "GET", token, body, headers = {}, authRequest = false } = {}) {
+    let res;
+    try {
+      res = await fetchImpl(new URL(path, base), {
+        method, redirect: "error", signal: AbortSignal.timeout(12000),
+        headers: {
+          apikey: key, Accept: "application/json",
+          ...(token && { Authorization: `Bearer ${token}` }),
+          ...(body !== undefined && { "Content-Type": "application/json" }), ...headers,
+        },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
+    } catch {
+      throw new AppError(503, "service_unavailable", "The workspace service is unavailable. Try again.");
+    }
+    if (res.ok) {
+      if (res.status === 204) return null;
+      const text = await res.text();
+      return text ? JSON.parse(text) : null;
+    }
+    let detail = {};
+    try { detail = await res.json(); } catch { /* Some upstream errors are plain text. */ }
+    if (res.status === 429) throw new AppError(429, "rate_limited", "Too many requests. Please try again later.");
+    if (res.status === 401 || (authRequest && [400, 403, 422].includes(res.status))) {
+      throw new AppError(401, "unauthorized", "The session or verification code is invalid or expired.");
+    }
+    if (res.status === 403 || detail.code === "42501") throw denied();
+    if (detail.code === "23503") throw new AppError(404, "not_found", "Profile not found.");
+    if (detail.code === "23505") throw new AppError(409, "conflict", "A conflicting item already exists.");
+    if (["23514", "22P02", "22001"].includes(detail.code)) invalid("The item contains an invalid field.");
+    throw new AppError(503, "service_unavailable", "The workspace service could not complete this request.");
+  }
+
+  function checkOwner(user, token) {
+    if (!user?.id || typeof user.email !== "string" || user.email.toLowerCase() !== owner) throw denied();
+    let claims;
+    try { claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")); }
+    catch { throw new AppError(401, "unauthorized", "A valid workspace access token is required."); }
+    return { id: uuid(user.id), email: owner, token, clientId: claims.client_id ?? null };
+  }
+
+  function session(data) {
+    if (!data?.access_token || !data?.refresh_token || !Number.isFinite(data.expires_in)) {
+      throw new AppError(503, "invalid_session", "The workspace service returned an incomplete session.");
+    }
+    checkOwner(data.user, data.access_token);
+    return { access_token: data.access_token, refresh_token: data.refresh_token, expires_in: data.expires_in };
+  }
+
+  const auth = {
+    async authenticate(token) {
+      if (typeof token !== "string" || !token || token.length > 16384) throw new AppError(401, "unauthorized", "A bearer token is required.");
+      return checkOwner(await call("/auth/v1/user", { token, authRequest: true }), token);
+    },
+    async start(value) {
+      const email = emailAddress(value);
+      if (email !== owner) return; // Give all valid email addresses the same acknowledgement.
+      await call("/auth/v1/otp", { method: "POST", body: { email, create_user: false }, authRequest: true });
+    },
+    async verify(value, code) {
+      const email = emailAddress(value);
+      if (typeof code !== "string" || !/^\d{6,10}$/.test(code)) invalid("Enter the verification code from your email.");
+      if (email !== owner) throw new AppError(401, "unauthorized", "The session or verification code is invalid or expired.");
+      return session(await call("/auth/v1/verify", { method: "POST", body: { email, token: code, type: "email" }, authRequest: true }));
+    },
+    async refresh(refresh_token) {
+      if (typeof refresh_token !== "string" || !refresh_token || refresh_token.length > 8192) invalid("Invalid refresh token.");
+      return session(await call("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token }, authRequest: true }));
+    },
+  };
+
+  function table(actor, name, params, options = {}) {
+    return call(`/rest/v1/${name}?${new URLSearchParams(params)}`, { ...options, token: actor.token });
+  }
+
+  const store = {
+    listProfiles(actor) {
+      return table(actor, "profiles", { select: profileFields, order: "created_at.asc,id.asc" });
+    },
+    async createProfile(actor, input) {
+      const data = normalizeProfile(input);
+      const rows = await table(actor, "profiles", { select: profileFields, on_conflict: "owner_id,platform,handle" }, {
+        method: "POST", body: data, headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+      });
+      if (rows[0]) return rows[0];
+      const [existing] = await table(actor, "profiles", {
+        select: profileFields, platform: `eq.${data.platform}`, handle: `eq.${data.handle}`,
+      });
+      if (existing?.name === data.name) return existing;
+      throw new AppError(409, "profile_conflict", "This platform and handle already belong to a different profile.");
+    },
+    async createDraft(actor, input) {
+      const data = normalizeDraft(input);
+      const rows = await table(actor, "drafts", { select: draftFields, on_conflict: "owner_id,request_id" }, {
+        method: "POST", body: data, headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+      });
+      if (rows[0]) return rows[0];
+      const [existing] = await table(actor, "drafts", { select: draftFields, request_id: `eq.${data.request_id}` });
+      const fields = ["profile_id", "title", "body", "source_url", "image_url"];
+      if (existing && fields.every(field => existing[field] === data[field])) return existing;
+      throw new AppError(409, "request_conflict", "This request_id was already used for different content.");
+    },
+    listDrafts(actor, input = {}, { lookahead = false } = {}) {
+      const { profile_id, status, before, limit } = normalizeList(input);
+      const params = { select: draftFields, order: "created_at.desc,id.desc", limit: limit + Number(lookahead) };
+      if (profile_id) params.profile_id = `eq.${profile_id}`;
+      if (status) params.status = `eq.${status}`;
+      if (before) params.or = `(created_at.lt.${before.date},and(created_at.eq.${before.date},id.lt.${before.id}))`;
+      return table(actor, "drafts", params);
+    },
+    async getDraft(actor, id) {
+      const [row] = await table(actor, "drafts", { select: draftFields, id: `eq.${uuid(id)}` });
+      if (!row) throw noDraft();
+      return row;
+    },
+    async setDraftStatus(actor, id, status) {
+      const [row] = await table(actor, "drafts", { select: draftFields, id: `eq.${uuid(id)}` }, {
+        method: "PATCH", body: { status: statusValue(status) }, headers: { Prefer: "return=representation" },
+      });
+      if (!row) throw noDraft();
+      return row;
+    },
+  };
+  return { auth, store };
+}
