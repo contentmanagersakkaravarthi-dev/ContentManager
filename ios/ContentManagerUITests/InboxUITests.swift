@@ -20,12 +20,9 @@ final class InboxUITests: XCTestCase {
         reveal(share, in: app)
         share.tap()
         let activityView = app.otherElements["ActivityListView"]
-        let close = app.buttons["share.close"]
         XCTAssertTrue(activityView.waitForExistence(timeout: 8), "Expected the iOS share sheet")
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        close.tap()
-        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: activityView)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed)
+        screenshot("03-System-share-sheet", app)
+        dismissShareSheet(activityView, in: app)
         XCTAssertTrue(app.staticTexts["detail.metadata"].label.contains("Ready"))
 
         let mark = app.buttons["detail.markShared"]
@@ -40,6 +37,34 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(shared.waitForExistence(timeout: 5))
         shared.tap()
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
+    }
+
+    private func dismissShareSheet(_ activityView: XCUIElement, in app: XCUIApplication) {
+        // UIKit uses different accessibility labels for the close control across iOS versions.
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Cancel", "Dismiss"]))
+            .allElementsBoundByIndex.first(where: { $0.isHittable })
+        if let cancel {
+            cancel.tap()
+        } else {
+            // The native presentation starts at its medium detent, leaving a tappable backdrop.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        }
+        let shareButton = app.buttons["detail.share"]
+        let gone = NSPredicate { _, _ in
+            (!activityView.exists || !activityView.isHittable) && shareButton.isHittable
+        }
+        if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: nil)], timeout: 3) == .completed {
+            return
+        }
+
+        // Drag the native sheet from its top edge, above its scrolling activity collection.
+        let sheet = app.sheets.firstMatch
+        let top = sheet.exists ? sheet.frame.minY : app.frame.midY
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.midX, dy: top + 8))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        start.press(forDuration: 0.15, thenDragTo: end)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: nil)], timeout: 8), .completed)
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {

@@ -31,6 +31,11 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Start the iPhone simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; ds=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in reversed(sorted(ds)) if "iOS" in runtime for d in ds[runtime] if d["name"].startswith("iPhone")))')
+          echo "SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          if ! xcrun simctl list devices booted | grep -Fq "$DEVICE"; then xcrun simctl boot "$DEVICE"; fi
       - name: Verify the Release archive with its production artwork
         run: |
           xcodebuild -version
@@ -45,8 +50,7 @@ jobs:
           path: ${{ runner.temp }}/ContentManager-unsigned.zip
       - name: Build app and run UI checks on an iPhone simulator
         run: |
-          DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; ds=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in reversed(sorted(ds)) if "iOS" in runtime for d in ds[runtime] if d["name"].startswith("iPhone")))')
-          xcodebuild test -project ios/ContentManager.xcodeproj -scheme ContentManager -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/ContentManager.xcresult"
+          xcodebuild test -project ios/ContentManager.xcodeproj -scheme ContentManager -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/ContentManager.xcresult"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -7,18 +7,56 @@ private struct SharePayload: Identifiable {
     let items: [Any]
 }
 
-private struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    let onFinish: () -> Void
+// Present the activity controller as a UIKit modal. Embedding it in a SwiftUI
+// sheet can produce a second presentation on newer iOS versions.
+private struct SharePresenter: UIViewControllerRepresentable {
+    @Binding var payload: SharePayload?
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            DispatchQueue.main.async { onFinish() }
+    final class Host: UIViewController, UIAdaptivePresentationControllerDelegate {
+        private var showing: UUID?
+        private var onFinish: (() -> Void)?
+
+        func show(_ prepared: SharePayload, onFinish: @escaping () -> Void) {
+            guard showing == nil, viewIfLoaded?.window != nil else { return }
+            showing = prepared.id
+            self.onFinish = onFinish
+            let controller = UIActivityViewController(activityItems: prepared.items, applicationActivities: nil)
+            controller.modalPresentationStyle = .pageSheet
+            if let sheet = controller.sheetPresentationController {
+                sheet.detents = [.medium(), .large()]
+                sheet.selectedDetentIdentifier = .medium
+                sheet.prefersGrabberVisible = true
+            }
+            controller.presentationController?.delegate = self
+            controller.completionWithItemsHandler = { [weak self] _, _, _, _ in
+                DispatchQueue.main.async { self?.finish() }
+            }
+            present(controller, animated: true)
         }
-        return controller
+
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            finish()
+        }
+
+        private func finish() {
+            guard showing != nil else { return }
+            showing = nil
+            let callback = onFinish
+            onFinish = nil
+            callback?()
+        }
     }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+
+    func makeUIViewController(context: Context) -> Host {
+        let host = Host()
+        host.view.backgroundColor = .clear
+        return host
+    }
+
+    func updateUIViewController(_ host: Host, context: Context) {
+        guard let prepared = payload else { return }
+        host.show(prepared) { payload = nil }
+    }
 }
 
 enum ImageAttachment {
@@ -150,21 +188,7 @@ struct DraftDetail: View {
                 .accessibilityLabel("Draft options").disabled(changingStatus)
             }
         }
-        .sheet(item: $payload) { prepared in
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Share draft").font(.headline)
-                    Spacer()
-                    Button("Close") { payload = nil }
-                        .accessibilityIdentifier("share.close")
-                        .frame(minHeight: 44)
-                }
-                .padding(.horizontal, 20)
-                Divider()
-                ShareSheet(items: prepared.items) { payload = nil }
-            }
-            .presentationDragIndicator(.visible)
-        }
+        .background(SharePresenter(payload: $payload).frame(width: 0, height: 0))
         .task(id: imageAttempt) {
             guard photoRequested else { return }
             if exampleImage {
