@@ -28,11 +28,13 @@ jobs:
           PGPASSWORD: local-ci-only
         run: psql -h localhost -U postgres -d content_manager_test -v ON_ERROR_STOP=1 -f tests/content-policies.sql
   iphone:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Verify the Release archive with its production artwork
         run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           xcodebuild archive -project ios/ContentManager.xcodeproj -scheme ContentManager -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/ContentManager.xcarchive" CODE_SIGNING_ALLOWED=NO
           test -s "$RUNNER_TEMP/ContentManager.xcarchive/Products/Applications/ContentManager.app/Assets.car"
           ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ContentManager.xcarchive" "$RUNNER_TEMP/ContentManager-unsigned.zip"
