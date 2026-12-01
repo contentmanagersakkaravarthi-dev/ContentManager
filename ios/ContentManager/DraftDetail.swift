@@ -9,8 +9,14 @@ private struct SharePayload: Identifiable {
 
 private struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    let onFinish: () -> Void
+
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            DispatchQueue.main.async { onFinish() }
+        }
+        return controller
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
@@ -73,6 +79,7 @@ struct DraftDetail: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text([profile?.name, profile?.handle, draft.status.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline).foregroundStyle(Ink.sub)
+                        .accessibilityIdentifier("detail.metadata")
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     Text(draft.body).font(.body).lineSpacing(5).textSelection(.enabled)
@@ -143,7 +150,21 @@ struct DraftDetail: View {
                 .accessibilityLabel("Draft options").disabled(changingStatus)
             }
         }
-        .sheet(item: $payload) { ShareSheet(items: $0.items) }
+        .sheet(item: $payload) { prepared in
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Share draft").font(.headline)
+                    Spacer()
+                    Button("Close") { payload = nil }
+                        .accessibilityIdentifier("share.close")
+                        .frame(minHeight: 44)
+                }
+                .padding(.horizontal, 20)
+                Divider()
+                ShareSheet(items: prepared.items) { payload = nil }
+            }
+            .presentationDragIndicator(.visible)
+        }
         .task(id: imageAttempt) {
             guard photoRequested else { return }
             if exampleImage {
