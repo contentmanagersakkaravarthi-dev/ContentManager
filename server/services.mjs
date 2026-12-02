@@ -143,6 +143,9 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
     listProfiles(actor) {
       return table(actor, "profiles", { select: profileFields, order: "created_at.asc,id.asc" });
     },
+    pendingWidget(actor) {
+      return call("/rest/v1/rpc/cm_widget_pending", { token: actor.token });
+    },
     async createProfile(actor, input) {
       const data = normalizeProfile(input);
       const rows = await table(actor, "profiles", { select: profileFields, on_conflict: "owner_id,platform,handle" }, {

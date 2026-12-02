@@ -58,10 +58,15 @@ export async function handleRest(request, { auth, store }, env = process.env) {
     }
 
     const draftPath = /^\/api\/drafts\/([^/]+)$/.exec(path);
-    if (path !== "/api/profiles" && path !== "/api/drafts" && !draftPath) {
+    const pendingWidget = path === "/api/widget/pending";
+    if (path !== "/api/profiles" && path !== "/api/drafts" && !draftPath && !pendingWidget) {
       throw new AppError(404, "not_found", "Endpoint not found.");
     }
     const actor = await authenticateMobile(auth, token(request), env);
+    if (pendingWidget) {
+      if (request.method !== "GET") return methods("GET");
+      return json(await store.pendingWidget(actor));
+    }
     if (path === "/api/profiles") {
       if (request.method === "GET") return json({ profiles: await store.listProfiles(actor) });
       if (request.method === "POST") return json({ profile: await store.createProfile(actor, await input(request)) }, 201);
