@@ -1,11 +1,13 @@
-import { handleMcp } from "./mcp.mjs";
+import { handleKeyedMcp, handleMcp } from "./mcp.mjs";
 import { handleRest } from "./rest.mjs";
 import { createServices } from "./services.mjs";
 import { publicPage } from "./pages.mjs";
 import { serveImage } from "./media.mjs";
 import { AppError } from "./domain.mjs";
+import { matchesMcpKey } from "./access.mjs";
 
 const mcpPaths = new Set(["/mcp", "/oauth/consent", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]);
+let productionServices;
 
 export async function handleRequest(request, services = null, env = process.env) {
   const path = new URL(request.url).pathname.replace(/\/$/, "") || "/";
@@ -18,15 +20,20 @@ export async function handleRequest(request, services = null, env = process.env)
       return request.method === "HEAD" ? new Response(null, { headers: response.headers }) : response;
     }
     if (!path.startsWith("/api/") && !mcpPaths.has(path)) return new Response("Not found", { status: 404 });
-    const dependencies = services ?? createServices(env);
+    const keyedMcp = path === "/api/mcp" || path.startsWith("/api/mcp/");
+    if (keyedMcp && !matchesMcpKey(/^\/api\/mcp\/([^/]+)\/mcp$/.exec(path)?.[1], env)) {
+      return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
+    const dependencies = services ?? (env === process.env ? (productionServices ??= createServices(env)) : createServices(env));
+    if (keyedMcp) return await handleKeyedMcp(request, dependencies, env);
     if (mcpPaths.has(path)) return await handleMcp(request, dependencies, env);
     if (path.startsWith("/api/images/")) return await serveImage(request, dependencies, env);
-    return await handleRest(request, dependencies);
+    return await handleRest(request, dependencies, env);
   } catch (error) {
     const known = error instanceof AppError;
     return Response.json({ error: {
       code: known ? error.code : "internal_error",
-      message: known ? error.message : "The workspace could not complete the request.",
+      message: known ? error.message : "Content Manager could not complete the request.",
     }}, { status: known ? error.status : 500, headers: { "Cache-Control":"no-store" } });
   }
 }

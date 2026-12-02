@@ -1,9 +1,19 @@
 import { AppError, emailAddress, invalid, normalizeDraft, normalizeList, normalizeProfile, statusValue, uuid } from "./domain.mjs";
+import { publishableKey } from "./access.mjs";
 
 const profileFields = "id,name,platform,handle";
 const draftFields = "id,profile_id,title,body,source_url,image_url,status,created_at,updated_at";
-const denied = () => new AppError(403, "forbidden", "This account does not have access to this workspace.");
+const denied = () => new AppError(403, "forbidden", "This account does not have access to Content Manager.");
 const noDraft = () => new AppError(404, "not_found", "Draft not found.");
+const unauthorized = () => new AppError(401, "unauthorized", "The app access key or session is invalid.");
+
+function tokenClaims(token) {
+  try {
+    const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    if (claims && typeof claims === "object" && !Array.isArray(claims)) return claims;
+  } catch { /* Malformed credentials are rejected below. */ }
+  throw unauthorized();
+}
 
 export async function draftPage(store, actor, input = {}) {
   const { limit } = normalizeList(input);
@@ -17,13 +27,15 @@ export async function draftPage(store, actor, input = {}) {
 
 export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
   const { SUPABASE_URL: endpoint, SUPABASE_ANON_KEY: key, OWNER_EMAIL: configuredOwner } = env;
-  if (!endpoint || !key || !configuredOwner) throw new AppError(503, "not_configured", "The workspace is not configured.");
+  if (!endpoint || !key || !configuredOwner) throw new AppError(503, "not_configured", "Content Manager is not configured.");
   const base = new URL(endpoint);
   if (base.username || base.password || base.search || base.hash ||
       (base.protocol !== "https:" && !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)))) {
-    throw new AppError(503, "not_configured", "Invalid workspace service URL.");
+    throw new AppError(503, "not_configured", "Invalid data service URL.");
   }
   const owner = emailAddress(configuredOwner);
+  let ownerSession;
+  let ownerSignIn;
 
   async function call(path, { method = "GET", token, body, headers = {}, authRequest = false } = {}) {
     let res;
@@ -38,7 +50,7 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
         ...(body !== undefined && { body: JSON.stringify(body) }),
       });
     } catch {
-      throw new AppError(503, "service_unavailable", "The workspace service is unavailable. Try again.");
+      throw new AppError(503, "service_unavailable", "The data service is unavailable. Try again.");
     }
     if (res.ok) {
       if (res.status === 204) return null;
@@ -49,35 +61,62 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
     try { detail = await res.json(); } catch { /* Some upstream errors are plain text. */ }
     if (res.status === 429) throw new AppError(429, "rate_limited", "Too many requests. Please try again later.");
     if (res.status === 401 || (authRequest && [400, 403, 422].includes(res.status))) {
-      throw new AppError(401, "unauthorized", "The session or verification code is invalid or expired.");
+      throw unauthorized();
     }
     if (res.status === 403 || detail.code === "42501") throw denied();
     if (detail.code === "23503") throw new AppError(404, "not_found", "Profile not found.");
     if (detail.code === "23505") throw new AppError(409, "conflict", "A conflicting item already exists.");
     if (["23514", "22P02", "22001"].includes(detail.code)) invalid("The item contains an invalid field.");
-    throw new AppError(503, "service_unavailable", "The workspace service could not complete this request.");
+    throw new AppError(503, "service_unavailable", "The data service could not complete this request.");
   }
 
-  function checkOwner(user, token) {
+  function checkOwner(user, token, claims) {
     if (!user?.id || typeof user.email !== "string" || user.email.toLowerCase() !== owner) throw denied();
-    let claims;
-    try { claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")); }
-    catch { throw new AppError(401, "unauthorized", "A valid workspace access token is required."); }
+    claims ??= tokenClaims(token);
     return { id: uuid(user.id), email: owner, token, clientId: claims.client_id ?? null };
   }
 
   function session(data) {
     if (!data?.access_token || !data?.refresh_token || !Number.isFinite(data.expires_in)) {
-      throw new AppError(503, "invalid_session", "The workspace service returned an incomplete session.");
+      throw new AppError(503, "invalid_session", "The data service returned an incomplete session.");
     }
     checkOwner(data.user, data.access_token);
     return { access_token: data.access_token, refresh_token: data.refresh_token, expires_in: data.expires_in };
   }
 
+  async function signInOwner() {
+    const password = env.CONTENT_OWNER_PASSWORD;
+    if (!publishableKey(key) || typeof password !== "string" || password.length < 32 ||
+        password === env.APP_API_KEY || password === env.MCP_SECRET) {
+      throw new AppError(503, "not_configured", "Key access is not configured.");
+    }
+    try {
+      const data = await call("/auth/v1/token?grant_type=password", {
+        method: "POST", body: { email: owner, password }, authRequest: true,
+      });
+      const token = data?.access_token;
+      const claims = tokenClaims(token);
+      const actor = checkOwner(data.user, token, claims);
+      if (claims.sub !== actor.id || claims.role !== "authenticated" || claims.aud !== "authenticated" ||
+          claims.iss !== new URL("/auth/v1", base).href || actor.clientId !== null ||
+          !Array.isArray(claims.amr) || !claims.amr.some(entry => entry?.method === "password") ||
+          !Number.isFinite(claims.exp) || claims.exp * 1000 <= Date.now()) throw unauthorized();
+      ownerSession = { actor, expiresAt: claims.exp * 1000 };
+      return actor;
+    } catch {
+      throw new AppError(503, "service_unavailable", "Content Manager could not connect to its data service. Try again.");
+    }
+  }
+
   const auth = {
     async authenticate(token) {
-      if (typeof token !== "string" || !token || token.length > 16384) throw new AppError(401, "unauthorized", "A bearer token is required.");
+      if (typeof token !== "string" || token.length > 16384 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw unauthorized();
       return checkOwner(await call("/auth/v1/user", { token, authRequest: true }), token);
+    },
+    async authenticateOwner() {
+      if (ownerSession?.expiresAt > Date.now() + 30_000) return ownerSession.actor;
+      ownerSignIn ??= signInOwner().finally(() => { ownerSignIn = undefined; });
+      return ownerSignIn;
     },
     async start(value) {
       const email = emailAddress(value);

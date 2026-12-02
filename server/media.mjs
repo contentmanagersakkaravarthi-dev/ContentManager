@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { openImageSource } from "./media-source.mjs";
 import { AppError, uuid } from "./domain.mjs";
+import { authenticateMobile } from "./access.mjs";
 
 const maxBytes = 4 * 1024 * 1024;
 const bucket = "content-manager-images";
@@ -76,7 +77,9 @@ async function duplicate(response) {
 }
 
 export async function importImage(actor, file, env, { fetchImpl = fetch } = {}) {
-  if (!actor?.clientId || actor.clientId !== env.MCP_CLIENT_ID) throw new AppError(403, "forbidden", "A connected Content Manager client is required.");
+  if (actor?.access !== "keyed-mcp" && (!actor?.clientId || actor.clientId !== env.MCP_CLIENT_ID)) {
+    throw new AppError(403, "forbidden", "A connected Content Manager client is required.");
+  }
   try {
     const base = new URL(env.PUBLIC_BASE_URL);
     if (base.protocol !== "https:" || base.username || base.password) throw new AppError(503, "not_configured", "Set the production HTTPS URL for image imports.");
@@ -102,9 +105,8 @@ export async function serveImage(request, services, env, { fetchImpl = fetch } =
       return new Response(null, { status: 405, headers: { ...headers, Allow: "GET" } });
     }
     const token = /^Bearer ([^\s,]+)$/i.exec(request.headers.get("Authorization") || "")?.[1];
-    if (!token) throw new AppError(401, "unauthorized", "Sign in to view this image.");
-    const actor = await services.auth.authenticate(token);
-    if (actor.clientId != null) throw new AppError(403, "forbidden", "This endpoint requires a mobile sign-in.");
+    if (!token) throw new AppError(401, "unauthorized", "Connect Content Manager to view this image.");
+    const actor = await authenticateMobile(services.auth, token, env);
     const upstream = await fetchImpl(objectUrl(actor, hash, env, { read: true }), {
       method: "GET", redirect: "error", signal: AbortSignal.timeout(15000), headers: storageHeaders(actor, env),
     });

@@ -2,6 +2,7 @@ import { AppError } from "./domain.mjs";
 import { consentPage } from "./oauth-consent.mjs";
 import { importImage } from "./media.mjs";
 import { draftPage } from "./services.mjs";
+import { publishableKey } from "./access.mjs";
 
 const modernVersion = "2026-07-28";
 const handshakeVersions = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -57,6 +58,11 @@ const tools = [
     { id: uuidField }, ["id"], async (s, a, p) => ({ draft: await s.getDraft(a, p.id) })),
 ];
 
+const noAuth = [{ type: "noauth" }];
+const keyedTools = tools.map(({ definition }) => ({
+  ...definition, securitySchemes: noAuth, _meta: { ...definition._meta, securitySchemes: noAuth },
+}));
+
 function respond(body, status = 200, headers = {}) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
@@ -73,17 +79,6 @@ function httpsOrigin(value) {
     throw new Error("Invalid configured origin");
   }
   return url.origin;
-}
-
-function publishableKey(value) {
-  if (typeof value !== "string") return false;
-  if (value.startsWith("sb_publishable_")) return true;
-  try {
-    const parts = value.split(".");
-    return parts.length === 3 && JSON.parse(Buffer.from(parts[1], "base64url").toString()).role === "anon";
-  } catch {
-    return false;
-  }
 }
 
 function challenge(resource, invalid = false) {
@@ -166,7 +161,7 @@ async function dispatch(request, message, store, actor, env) {
     return result({ supportedVersions: versions, capabilities: { tools: {} }, _meta: { [metaKey("serverInfo")]: serverInfo } });
   }
   if (method === "ping") return result({});
-  if (method === "tools/list") return result({ tools: tools.map(t => t.definition) });
+  if (method === "tools/list") return result({ tools: actor.access === "keyed-mcp" ? keyedTools : tools.map(t => t.definition) });
   if (method !== "tools/call") return rpcError(id, -32601, "Method not found", modern ? 404 : 200);
   const entry = tools.find(t => t.definition.name === params.name);
   if (!entry) return rpcError(id, -32602, "Unknown tool");
@@ -183,6 +178,23 @@ async function dispatch(request, message, store, actor, env) {
     }
     return failure("The workspace could not complete the request. Retry with the same request ID.");
   }
+}
+
+function transportError(request, expectedOrigin) {
+  const origin = request.headers.get("origin");
+  if (origin !== null && ![expectedOrigin, "https://chatgpt.com"].includes(origin)) return respond({ error: "Origin denied" }, 403);
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST", "Cache-Control": "no-store" } });
+  return null;
+}
+
+export async function handleKeyedMcp(request, { auth, store }, env) {
+  let origin;
+  try { origin = httpsOrigin(env.PUBLIC_BASE_URL); }
+  catch { return respond({ error: "MCP connection settings are incomplete" }, 503); }
+  const rejected = transportError(request, origin);
+  if (rejected) return rejected;
+  const actor = { ...await auth.authenticateOwner(), access: "keyed-mcp" };
+  return handleRpc(request, store, actor, env);
 }
 
 export async function handleMcp(request, { auth, store }, env) {
@@ -208,9 +220,8 @@ export async function handleMcp(request, { auth, store }, env) {
     return consentPage(config);
   }
   if (path !== "/mcp") return respond({ error: "Not found" }, 404);
-  const origin = request.headers.get("origin");
-  if (origin !== null && ![config.origin, "https://chatgpt.com"].includes(origin)) return respond({ error: "Origin denied" }, 403);
-  if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  const rejected = transportError(request, config.origin);
+  if (rejected) return rejected;
   const bearer = /^Bearer ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "");
   if (!bearer) return challenge(config.resource);
   if (!config.clientId) return respond({ error: "Register the workspace OAuth client" }, 503);
@@ -223,6 +234,10 @@ export async function handleMcp(request, { auth, store }, env) {
     return respond({ error: "The identity provider is unavailable" }, 503);
   }
   if (!hasBinding(bearer[1], actor, config)) return challenge(config.resource, true);
+  return handleRpc(request, store, actor, env);
+}
+
+async function handleRpc(request, store, actor, env) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return respond({ error: "Send application/json" }, 415);
   }

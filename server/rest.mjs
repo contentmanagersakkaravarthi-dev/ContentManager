@@ -1,5 +1,6 @@
 import { draftPage } from "./services.mjs";
 import { AppError, invalid, object, statusValue, uuid } from "./domain.mjs";
+import { authenticateMobile } from "./access.mjs";
 
 function json(value, status = 200, extraHeaders = {}) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store", ...extraHeaders } });
@@ -34,7 +35,7 @@ async function input(request) {
 
 function token(request) {
   const match = /^Bearer ([^\s,]+)$/i.exec(request.headers.get("authorization") ?? "");
-  if (!match) throw new AppError(401, "unauthorized", "A bearer token is required.");
+  if (!match) throw new AppError(401, "unauthorized", "Connect Content Manager with your app access key.");
   return match[1];
 }
 
@@ -42,7 +43,7 @@ function methods(allowed) {
   return json({ error: { code: "method_not_allowed", message: "This method is unavailable for this endpoint." } }, 405, { Allow: allowed });
 }
 
-export async function handleRest(request, { auth, store }) {
+export async function handleRest(request, { auth, store }, env = process.env) {
   try {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, "");
@@ -60,8 +61,7 @@ export async function handleRest(request, { auth, store }) {
     if (path !== "/api/profiles" && path !== "/api/drafts" && !draftPath) {
       throw new AppError(404, "not_found", "Endpoint not found.");
     }
-    const actor = await auth.authenticate(token(request));
-    if (actor.clientId != null) throw new AppError(403, "forbidden", "This endpoint requires a mobile sign-in.");
+    const actor = await authenticateMobile(auth, token(request), env);
     if (path === "/api/profiles") {
       if (request.method === "GET") return json({ profiles: await store.listProfiles(actor) });
       if (request.method === "POST") return json({ profile: await store.createProfile(actor, await input(request)) }, 201);
