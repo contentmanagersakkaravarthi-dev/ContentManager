@@ -170,11 +170,15 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
       throw new AppError(409, "request_conflict", "This request_id was already used for different content.");
     },
     listDrafts(actor, input = {}, { lookahead = false } = {}) {
-      const { profile_id, status, before, limit } = normalizeList(input);
-      const params = { select: draftFields, order: "created_at.desc,id.desc", limit: limit + Number(lookahead) };
+      const { profile_id, status, before, limit, order } = normalizeList(input);
+      const direction = order === "oldest" ? "asc" : "desc";
+      const params = { select: draftFields, order: `created_at.${direction},id.${direction}`, limit: limit + Number(lookahead) };
       if (profile_id) params.profile_id = `eq.${profile_id}`;
       if (status) params.status = `eq.${status}`;
-      if (before) params.or = `(created_at.lt.${before.date},and(created_at.eq.${before.date},id.lt.${before.id}))`;
+      if (before) {
+        const comparison = order === "oldest" ? "gt" : "lt";
+        params.or = `(created_at.${comparison}.${before.date},and(created_at.eq.${before.date},id.${comparison}.${before.id}))`;
+      }
       return table(actor, "drafts", params);
     },
     async getDraft(actor, id) {

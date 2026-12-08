@@ -77,6 +77,8 @@ export function normalizeList(input = {}) {
   const params = {};
   if (input.profile_id != null) params.profile_id = uuid(input.profile_id, "profile_id");
   if (input.status != null) params.status = statusValue(input.status);
+  params.order = input.order ?? "newest";
+  if (!["newest", "oldest"].includes(params.order)) invalid("order must be newest or oldest.");
   const raw = input.limit;
   if (raw != null && !/^(?:[1-9]\d?|100)$/.test(String(raw))) invalid("limit must be an integer from 1 to 100.");
   params.limit = Number(raw ?? 50);
