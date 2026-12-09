@@ -5,11 +5,12 @@ import { publicPage } from "./pages.mjs";
 import { serveImage } from "./media.mjs";
 import { AppError } from "./domain.mjs";
 import { matchesMcpKey } from "./access.mjs";
+import { readyPushConfigured, sendReadyNotification } from "./apns.mjs";
 
 const mcpPaths = new Set(["/mcp", "/oauth/consent", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]);
 let productionServices;
 
-export async function handleRequest(request, services = null, env = process.env) {
+export async function handleRequest(request, services = null, env = process.env, { deferNotification } = {}) {
   const path = new URL(request.url).pathname.replace(/\/$/, "") || "/";
   try {
     if (["/", "/health", "/support", "/privacy"].includes(path)) {
@@ -24,7 +25,8 @@ export async function handleRequest(request, services = null, env = process.env)
     if (keyedMcp && !matchesMcpKey(/^\/api\/mcp\/([^/]+)\/mcp$/.exec(path)?.[1], env)) {
       return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
     }
-    const dependencies = services ?? (env === process.env ? (productionServices ??= createServices(env)) : createServices(env));
+    const options = readyPushConfigured(env) ? { sendNotification: sendReadyNotification, deferNotification } : undefined;
+    const dependencies = services ?? (env === process.env ? (productionServices ??= createServices(env, options)) : createServices(env, options));
     if (keyedMcp) return await handleKeyedMcp(request, dependencies, env);
     if (mcpPaths.has(path)) return await handleMcp(request, dependencies, env);
     if (path.startsWith("/api/images/")) return await serveImage(request, dependencies, env);
