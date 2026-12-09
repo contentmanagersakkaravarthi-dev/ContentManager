@@ -1,5 +1,38 @@
 import Foundation
 
+enum PendingLink: Sendable {
+    case profiles
+    case feed
+    case profile(UUID)
+    case draft(profile: UUID, draft: UUID)
+
+    init?(url: URL) {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "contentmanager" else { return nil }
+        guard parts.host?.lowercased() == "pending", parts.user == nil, parts.password == nil,
+              parts.port == nil, parts.query == nil, parts.fragment == nil else {
+            self = .profiles
+            return
+        }
+        let path = parts.percentEncodedPath
+        if path.isEmpty || path == "/" {
+            self = .feed
+            return
+        }
+        let components = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+        guard path.hasPrefix("/"), (1...2).contains(components.count),
+              let profile = UUID(uuidString: String(components[0])) else {
+            self = .profiles
+            return
+        }
+        if components.count == 2, let draft = UUID(uuidString: String(components[1])) {
+            self = .draft(profile: profile, draft: draft)
+        } else {
+            self = .profile(profile)
+        }
+    }
+}
+
 enum DraftStatus: String, Codable, CaseIterable, Identifiable {
     case ready, shared, archived
     var id: Self { self }
@@ -13,11 +46,31 @@ enum DraftStatus: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum DraftBulkAction: Equatable {
+    case archive, delete
+}
+
+enum DraftOrder: String, CaseIterable, Identifiable {
+    case newestFirst = "newest"
+    case oldestFirst = "oldest"
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .newestFirst: "Newest first"
+        case .oldestFirst: "Oldest first"
+        }
+    }
+}
+
 struct ContentProfile: Codable, Identifiable, Hashable {
     let id: String
     let name: String
     let platform: String
     let handle: String?
+
+    var isX: Bool { ["x", "twitter"].contains(platform.lowercased()) }
 
     var platformName: String {
         switch platform.lowercased() {
@@ -25,6 +78,11 @@ struct ContentProfile: Codable, Identifiable, Hashable {
         case "linkedin": "LinkedIn"
         default: platform.capitalized
         }
+    }
+
+    var subtitle: String {
+        guard let handle, !handle.isEmpty else { return platformName }
+        return platformName + " · " + handle
     }
 }
 
@@ -91,7 +149,14 @@ struct Draft: Codable, Identifiable, Hashable {
     }
 }
 
-enum WorkspaceURL {
+enum ServerOrigin {
+    static var bundled: URL? {
+        guard let address = Bundle.main.object(forInfoDictionaryKey: "ContentManagerServerURL") as? String,
+              let origin = parse(address), origin.scheme?.lowercased() == "https",
+              address.hasPrefix("https://") else { return nil }
+        return origin
+    }
+
     static func parse(_ input: String) -> URL? {
         let clean = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var url = URLComponents(string: clean.contains("://") ? clean : "https://" + clean),
@@ -109,7 +174,7 @@ enum WorkspaceURL {
     }
 }
 
-enum WorkspaceImage {
+enum ContentImage {
     static func isPrivate(_ url: URL, at base: URL) -> Bool {
         guard let image = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let origin = URLComponents(url: base, resolvingAgainstBaseURL: false),
@@ -127,9 +192,9 @@ enum WorkspaceImage {
     }
 }
 
-enum ExampleWorkspace {
+enum ExampleContent {
     static let profiles = [
-        ContentProfile(id: "example-x", name: "AI Field Notes", platform: "x", handle: "@aifieldnotes"),
+        ContentProfile(id: "example-x", name: "X AI", platform: "x", handle: "@aifieldnotes"),
         ContentProfile(id: "example-linkedin", name: "Studio Journal", platform: "linkedin", handle: nil)
     ]
     static let drafts = [
@@ -140,6 +205,14 @@ enum ExampleWorkspace {
         Draft(id: "example-2", profileID: "example-linkedin", title: "A better question for an AI pilot",
               body: "When planning an AI pilot, start with one repeatable task. Write down how long it takes today and what a good result looks like. That gives your team something concrete to compare after the trial.",
               sourceURL: nil, imageURL: nil, status: .ready,
-              createdAt: "2026-01-14T13:00:00Z", updatedAt: "2026-01-14T13:00:00Z")
+              createdAt: "2026-01-14T13:00:00Z", updatedAt: "2026-01-14T13:00:00Z"),
+        Draft(id: "example-3", profileID: "example-x", title: "Test AI with familiar examples",
+              body: "When evaluating a new AI tool, start with a few inputs you already know well. Check where the answers are helpful, where they need a second look, and how often you have to revise the instructions.",
+              sourceURL: nil, imageURL: nil, status: .shared,
+              createdAt: "2026-01-13T09:30:00Z", updatedAt: "2026-01-13T10:00:00Z"),
+        Draft(id: "example-4", profileID: "example-x", title: "Track the edits you repeat",
+              body: "If you make the same edits to AI drafts every week, write them down. Repeated corrections are a good starting point for clearer instructions and better examples.",
+              sourceURL: nil, imageURL: nil, status: .archived,
+              createdAt: "2026-01-12T09:30:00Z", updatedAt: "2026-01-12T10:00:00Z")
     ]
 }

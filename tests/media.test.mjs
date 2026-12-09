@@ -193,6 +193,35 @@ test("private image route authenticates mobile session, verifies content and ret
   assert.equal(mismatch.status, 502);
 });
 
+test("keyed MCP imports a private image that the app key can retrieve", async t => {
+  stubDownload(t);
+  const { handleRequest } = await import("../server/app.mjs");
+  const config = { ...env, APP_API_KEY: "cm_app_" + "A".repeat(43), MCP_SECRET: "cm_mcp_" + "B".repeat(43), MCP_CLIENT_ID: undefined };
+  const owner = { ...actor, clientId: null };
+  const dependencies = { auth: { authenticateOwner: async () => owner } };
+  t.mock.method(globalThis, "fetch", async (target, init) => {
+    assert.equal(target.origin, env.SUPABASE_URL);
+    assert.equal(init.headers.Authorization, "Bearer " + owner.token);
+    if (init.method === "POST") {
+      assert.equal(target.pathname, objectPath);
+      assert.deepEqual(init.body, png);
+      return Response.json({});
+    }
+    assert.equal(target.pathname, objectPath.replace("/object/", "/object/authenticated/"));
+    return source();
+  });
+  const send = (path, init) => handleRequest(new Request(path, init), dependencies, config);
+  const upload = await send(env.PUBLIC_BASE_URL + "/api/mcp/" + config.MCP_SECRET + "/mcp", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "import_image", arguments: { file } } }),
+  });
+  const imported = (await upload.json()).result.structuredContent;
+  assert.equal(imported.image_url, served);
+  const image = await send(imported.image_url, { headers: { Authorization: "Bearer " + config.APP_API_KEY } });
+  assert.equal(image.status, 200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+});
+
 test("a ChatGPT file tool call, draft write, mobile inbox and signed binary fetch use the same private URL", async (t) => {
   stubDownload(t);
   const { handleRequest } = await import("../server/app.mjs");

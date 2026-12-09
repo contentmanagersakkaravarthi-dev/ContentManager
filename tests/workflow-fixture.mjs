@@ -8,6 +8,9 @@ export const config = {
   SUPABASE_ANON_KEY: "sb_publishable_fixture",
   OWNER_EMAIL: "owner@example.invalid",
   MCP_CLIENT_ID: "fea8b81a-fd97-4906-87f1-6ef76e9a209e",
+  APP_API_KEY: "cm_app_" + "A".repeat(43),
+  MCP_SECRET: "cm_mcp_" + "B".repeat(43),
+  CONTENT_OWNER_PASSWORD: "fixture-owner-password-not-used-outside-tests",
 };
 const owner = { id: "cf276f86-6ebc-4dcd-a934-7d6b199e8996", email: config.OWNER_EMAIL };
 const protocol = "2025-11-25";
@@ -36,10 +39,12 @@ export function supabaseFixture() {
   };
   const mcpToken = token({ client_id: config.MCP_CLIENT_ID, aud: config.PUBLIC_BASE_URL + "/mcp" });
   const mobileToken = token({ aud: "authenticated" });
+  const ownerToken = token({ aud: "authenticated", amr: [{ method: "password" }] });
   const session = { access_token: mobileToken, refresh_token: "fixture-refresh", expires_in: 3600, user: owner };
   const ok = (data, status = 200) => Response.json(data, { status });
   const unauthorized = () => ok({ code: "unauthorized" }, 401);
   let sentCode = false;
+  let ownerSignIns = 0;
   async function fetchImpl(target, init = {}) {
     const url = new URL(target);
     assert.equal(url.origin, config.SUPABASE_URL);
@@ -59,11 +64,18 @@ export function supabaseFixture() {
       return ok(session);
     }
     if (url.pathname === "/auth/v1/token" && method === "POST") {
-      assert.equal(url.searchParams.get("grant_type"), "refresh_token");
+      const grant = url.searchParams.get("grant_type");
+      if (grant === "password") {
+        assert.equal(headers.get("authorization"), null);
+        assert.deepEqual(payload, { email: owner.email, password: config.CONTENT_OWNER_PASSWORD });
+        ownerSignIns++;
+        return ok({ ...session, access_token: ownerToken });
+      }
+      assert.equal(grant, "refresh_token");
       return payload.refresh_token === session.refresh_token ? ok(session) : unauthorized();
     }
     const bearer = headers.get("authorization");
-    if (!["Bearer " + mcpToken, "Bearer " + mobileToken].includes(bearer)) return unauthorized();
+    if (![mcpToken, mobileToken, ownerToken].some(access => bearer === "Bearer " + access)) return unauthorized();
     if (url.pathname === "/auth/v1/user") return ok(owner);
 
     const table = url.pathname === "/rest/v1/profiles" ? profiles : drafts;
@@ -89,7 +101,62 @@ export function supabaseFixture() {
     table.push(row);
     return ok([select(row)], 201);
   }
-  return { services: createServices(config, { fetchImpl }), mcpToken, mobileToken, deliveries, fetchImpl };
+  return { services: createServices(config, { fetchImpl }), mcpToken, mobileToken, ownerToken, deliveries, fetchImpl,
+    ownerSignIns: () => ownerSignIns };
+}
+
+export async function runKeyWorkflow(send, fixture) {
+  const mcpPath = "/api/mcp/" + config.MCP_SECRET + "/mcp";
+  const priorDeliveries = fixture.deliveries.length;
+  const mobile = (path, key = config.APP_API_KEY, init = {}) => send(path, {
+    method: "GET", ...init, headers: { ...init.headers, authorization: "Bearer " + key },
+  });
+  const mcp = (path, method, params = {}) => send(path, {
+    method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  for (const path of ["/api/mcp", "/api/mcp/unknown/mcp", "/api/mcp/" + config.APP_API_KEY + "/mcp"]) {
+    const rejected = await mcp(path, "tools/list");
+    assert.equal(rejected.status, 404);
+    assert.equal(rejected.headers.get("www-authenticate"), null);
+  }
+  const get = await send(mcpPath, { method: "GET" });
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get("allow"), "POST");
+  assert.equal((await mobile("/api/profiles", config.MCP_SECRET)).status, 401);
+  assert.equal((await mobile("/api/profiles", config.APP_API_KEY.slice(0, -1) + "C")).status, 401);
+  assert.equal(fixture.ownerSignIns(), 0);
+
+  const [profiles, discovery] = await Promise.all([mobile("/api/profiles"), mcp(mcpPath, "tools/list")]);
+  assert.equal(profiles.status, 200);
+  assert.equal(discovery.status, 200);
+  assert.equal(discovery.headers.get("www-authenticate"), null);
+  const tools = (await discovery.json()).result.tools;
+  for (const tool of tools) assert.deepEqual(tool._meta.securitySchemes, [{ type: "noauth" }]);
+  assert.deepEqual(tools.find(tool => tool.name === "import_image")._meta["openai/fileParams"], ["file"]);
+  assert.equal(fixture.ownerSignIns(), 1, "Concurrent authenticated requests share the server sign-in");
+
+  const created = await mcp(mcpPath, "tools/call", { name: "create_profile", arguments: {
+    name: "Keyed research desk", platform: "x", handle: "@keyed",
+  } });
+  assert.equal(created.status, 200);
+  const profile = (await created.json()).result.structuredContent.profile;
+  assert.ok((await (await mobile("/api/profiles")).json()).profiles.some(row => row.id === profile.id));
+  const draftResult = await mcp(mcpPath, "tools/call", { name: "create_draft", arguments: {
+    ...samplePost, request_id: "keyed-draft", profile_id: profile.id,
+  } });
+  const draft = (await draftResult.json()).result.structuredContent.draft;
+  const updated = await mobile("/api/drafts/" + draft.id, config.APP_API_KEY, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: '{"status":"shared"}',
+  });
+  assert.equal(updated.status, 200);
+  const payload = await updated.text();
+  assert.equal(JSON.parse(payload).draft.status, "shared");
+  for (const secret of [config.APP_API_KEY, config.MCP_SECRET, config.CONTENT_OWNER_PASSWORD, fixture.ownerToken]) {
+    assert.ok(!payload.includes(secret));
+  }
+  assert.equal(fixture.ownerSignIns(), 1);
+  assert.equal(fixture.deliveries.length, priorDeliveries, "Keyed access skips OTP delivery");
 }
 
 export async function runWorkflow(send, fixture) {
@@ -161,6 +228,18 @@ export async function runWorkflow(send, fixture) {
 
   const mobileProfiles = await http("/api/profiles", "GET", undefined, access);
   assert.deepEqual((await mobileProfiles.json()).profiles, [profile]);
+  const mobileInput = { name: "Research network", platform: "linkedin", handle: "@research" };
+  assert.equal((await http("/api/profiles", "POST", mobileInput, fixture.mcpToken)).status, 403);
+  const created = await http("/api/profiles", "POST", mobileInput, access);
+  assert.equal(created.status, 201);
+  const { profile: mobileProfile } = await created.json();
+  assert.ok(mobileProfile.id);
+  assert.deepEqual(mobileProfile, { id: mobileProfile.id, ...mobileInput });
+  const retried = await http("/api/profiles", "POST", mobileInput, access);
+  assert.equal(retried.status, 201);
+  assert.deepEqual(await retried.json(), { profile: mobileProfile });
+  assert.deepEqual((await tool("list_profiles", {})).result.structuredContent.profiles, [profile, mobileProfile]);
+
   const list = (status) => http("/api/drafts?" + new URLSearchParams({ profile_id: profile.id, status }), "GET", undefined, access);
   const inbox = await list("ready");
   assert.ok(inbox.ok);
@@ -179,6 +258,8 @@ export async function runWorkflow(send, fixture) {
   assert.deepEqual((await (await list("ready")).json()).drafts, []);
   const shared = (await (await list("shared")).json()).drafts;
   assert.deepEqual(shared.map(row => row.id), [draft.id]);
+  const all = await http("/api/drafts?" + new URLSearchParams({ profile_id: profile.id }), "GET", undefined, access);
+  assert.deepEqual((await all.json()).drafts, shared);
   const replay = (await tool("create_draft", input)).result.structuredContent.draft;
   assert.equal(replay.id, draft.id);
   assert.equal(replay.status, "shared", "A scheduler retry must preserve the user's decision");

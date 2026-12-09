@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Content Manager for X",
+  "version": "0.1.0",
+  "description": "Publish one Ready draft at a time through the official X API.",
+  "minimum_chrome_version": "120",
+  "icons": { "128": "icon.png" },
+  "permissions": ["alarms", "identity", "storage"],
+  "host_permissions": [
+    "https://content-manager-topaz-one.vercel.app/*",
+    "https://api.x.com/*"
+  ],
+  "background": {
+    "service_worker": "background.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_icon": "icon.png",
+    "default_title": "Content Manager for X",
+    "default_popup": "popup.html"
+  }
+}

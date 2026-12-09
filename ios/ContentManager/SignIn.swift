@@ -1,15 +1,16 @@
 import SwiftUI
 
-struct SignIn: View {
-    @EnvironmentObject private var workspace: Workspace
-    @State private var address = UserDefaults.standard.string(forKey: "workspaceURL")
-        ?? (Bundle.main.object(forInfoDictionaryKey: "ContentManagerServerURL") as? String) ?? ""
-    @State private var email = ""
-    @State private var code = ""
-    @State private var sentTo: URL?
+struct Connect: View {
+    @EnvironmentObject private var store: ContentStore
+    @State private var address = UserDefaults.standard.string(forKey: "workspaceURL") ?? ""
+    @State private var apiKey = ""
     @State private var busy = false
     @State private var error: String?
-    @FocusState private var focusCode: Bool
+
+    private let bundledOrigin = ServerOrigin.bundled
+    private var origin: URL? { bundledOrigin ?? ServerOrigin.parse(address) }
+    private var cleanKey: String { apiKey.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var valid: Bool { origin != nil && ContentConnection.isApplicationKey(cleanKey) }
 
     var body: some View {
         NavigationStack {
@@ -21,53 +22,54 @@ struct SignIn: View {
                     }
                     .padding(.bottom, 16)
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(sentTo == nil ? "Open your\nworkspace." : "Check your\ninbox.")
+                        Text("Connect Content Manager")
                             .font(.system(.largeTitle, design: .serif, weight: .medium))
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(sentTo == nil ? "Sign in to review and share drafts created in ChatGPT." : "Enter the sign-in code sent to " + email + ".")
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Enter your application API key to open your profiles. The key is stored in this iPhone’s Keychain.")
                             .font(.body).foregroundStyle(Ink.sub)
                     }
                     VStack(alignment: .leading, spacing: 9) {
-                        if sentTo == nil {
-                            Text("Workspace address").font(.subheadline.weight(.semibold))
-                            TextField("https://your-workspace.vercel.app", text: $address)
+                        if bundledOrigin == nil {
+                            Text("Server address").font(.subheadline.weight(.semibold))
+                            TextField("https://your-content-manager.vercel.app", text: $address)
                                 .keyboardType(.URL).textInputAutocapitalization(.never)
                                 .autocorrectionDisabled().modifier(FieldStyle())
-                            Text("Email").font(.subheadline.weight(.semibold)).padding(.top, 9)
-                            TextField("you@example.com", text: $email)
-                                .keyboardType(.emailAddress).textContentType(.emailAddress)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled().modifier(FieldStyle())
-                        } else {
-                            Text("Email code").font(.subheadline.weight(.semibold))
-                            TextField("Enter code", text: $code)
-                                .focused($focusCode).keyboardType(.numberPad).textContentType(.oneTimeCode)
-                                .modifier(FieldStyle())
+                                .accessibilityIdentifier("connect.origin")
+                                .padding(.bottom, 9)
                         }
-                        if let error { Text(error).font(.footnote).foregroundStyle(.orange).padding(.top, 5) }
+                        Text("Application API key").font(.subheadline.weight(.semibold))
+                        SecureField("cm_app_…", text: $apiKey)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .privacySensitive().modifier(FieldStyle())
+                            .accessibilityIdentifier("connect.key")
+                        if let error {
+                            Text(error).font(.footnote).foregroundStyle(.orange)
+                                .accessibilityIdentifier("connect.error")
+                        }
                     }
+                    .disabled(busy)
+
                     VStack(spacing: 12) {
                         Button { Task { await submit() } } label: {
-                            if busy { ProgressView().tint(Ink.canvas) }
-                            else { Text(sentTo == nil ? "Send sign-in code" : "Open inbox") }
+                            if busy { ProgressView().tint(Ink.canvas).accessibilityLabel("Connecting") }
+                            else { Text("Connect") }
                         }
                         .buttonStyle(ActionButtonStyle()).disabled(busy || !valid)
                         .opacity(valid ? 1 : 0.55)
-                        if sentTo != nil {
-                            Button("Change email or resend code") { sentTo = nil; code = ""; error = nil }
-                                .font(.subheadline).padding(5).disabled(busy)
-                        } else {
-                            Button("Explore example inbox") { workspace.openExample() }
-                                .buttonStyle(ActionButtonStyle(primary: false))
-                                .accessibilityIdentifier("signIn.demo").disabled(busy)
-                        }
+                        .accessibilityIdentifier("connect.submit")
+                        Button("Explore example profiles") { store.openExample() }
+                            .buttonStyle(ActionButtonStyle(primary: false))
+                            .accessibilityIdentifier("connect.demo").disabled(busy)
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
-                    if let base = WorkspaceURL.parse(address) {
+                    if let origin {
                         HStack(spacing: 22) {
-                            Link("Privacy policy", destination: base.appendingPathComponent("privacy"))
-                            Link("Support", destination: base.appendingPathComponent("support"))
-                        }.font(.footnote).padding(.top)
+                            Link("Privacy policy", destination: origin.appendingPathComponent("privacy"))
+                            Link("Support", destination: origin.appendingPathComponent("support"))
+                        }
+                        .font(.footnote).padding(.top)
                     }
                 }
                 .padding(24)
@@ -79,27 +81,14 @@ struct SignIn: View {
         }
     }
 
-    private var valid: Bool {
-        if sentTo != nil { return (6...10).contains(code.count) && code.allSatisfy { $0.isNumber } }
-        return !address.isEmpty && email.contains("@")
-    }
-
     @MainActor private func submit() async {
-        guard !busy else { return }
+        guard !busy, let origin, valid else { return }
         busy = true
         error = nil
         defer { busy = false }
         do {
-            let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let base = sentTo {
-                try await workspace.signIn(base: base, email: cleanEmail, code: code)
-            } else {
-                guard let base = WorkspaceURL.parse(address) else { throw AppError.invalidHost }
-                try await ContentAPI(base: base).start(email: cleanEmail)
-                email = cleanEmail
-                sentTo = base
-                focusCode = true
-            }
+            try await store.connect(base: origin, apiKey: cleanKey)
+            apiKey = ""
         } catch { self.error = error.localizedDescription }
     }
 }

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>X Publisher · Content Manager</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="app-name">Content Manager</p>
+      <h1>Publish to X</h1>
+    </header>
+
+    <section class="status" aria-label="Publisher status">
+      <div class="status-heading">
+        <p id="mode" class="mode" data-mode="idle" role="status">Loading</p>
+        <a id="last-post" target="_blank" rel="noopener noreferrer" hidden>View last post <span aria-hidden="true">↗</span></a>
+      </div>
+      <p id="status" role="status">Loading publisher settings…</p>
+    </section>
+
+    <p id="feedback" class="feedback" role="status" hidden></p>
+    <p id="error" class="feedback error" role="alert" hidden></p>
+    <button id="retry" type="button" hidden>Reload settings</button>
+
+    <section id="recovery" class="panel recovery" aria-labelledby="recovery-heading" hidden>
+      <h2 id="recovery-heading"></h2>
+      <p id="pending-title" class="draft-title"></p>
+      <div id="unknown-attempt" class="stack" hidden>
+        <p>Check your X profile for this post. If you find it, mark the draft Shared in Content Manager, then check its status here.</p>
+        <label class="checkbox">
+          <input id="checked-x" type="checkbox">
+          <span>I checked X and verified this draft did not post.</span>
+        </label>
+        <div class="button-row">
+          <button id="check-status" type="button">Check status</button>
+          <button id="resolve-attempt" type="button" disabled>Clear unposted attempt</button>
+        </div>
+      </div>
+      <div id="posted-attempt" class="stack" hidden>
+        <p>X published this draft. Sync its status to Shared in Content Manager.</p>
+        <button id="sync-shared" type="button">Sync Shared status</button>
+      </div>
+    </section>
+
+    <section id="queue" class="panel" aria-labelledby="queue-heading" hidden>
+      <h2 id="queue-heading">Ready queue</h2>
+      <form id="queue-form" class="stack">
+        <label class="field">
+          <span>Content Manager profile</span>
+          <select name="profileId" required>
+            <option value="">Choose a profile</option>
+          </select>
+        </label>
+        <label class="field interval">
+          <span>Interval in minutes</span>
+          <input name="intervalMinutes" type="number" min="1" max="1440" step="1" value="60" required>
+        </label>
+        <p id="no-profiles" class="hint" hidden>Create an X profile in Content Manager to select a queue.</p>
+        <div id="start-controls" class="stack">
+          <label class="checkbox">
+            <input name="consent" type="checkbox" required aria-describedby="pricing">
+            <span>I allow the publisher to post the oldest Ready draft each run using X API credits.</span>
+          </label>
+          <p id="pricing" class="hint"><a href="https://docs.x.com/x-api/getting-started/pricing" target="_blank" rel="noopener noreferrer">X lists</a> $0.20 per post with a URL and $0.015 without. Other API charges may apply.</p>
+          <button id="start" class="primary" type="submit" disabled>Enable publishing</button>
+        </div>
+        <div id="run-controls" class="button-row" hidden>
+          <button id="pause" type="button">Pause publishing</button>
+          <button id="run-now" type="button">Post next now</button>
+        </div>
+      </form>
+    </section>
+
+    <details id="connection" class="panel" open>
+      <summary>
+        <span>Connection</span>
+        <span id="account" class="account">Checking connection…</span>
+      </summary>
+      <div class="connection-body stack">
+        <form id="connection-form" class="stack">
+          <label class="field">
+            <span>Content Manager app key</span>
+            <input name="appKey" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
+          </label>
+          <p id="key-hint" class="hint">Use the application key from Content Manager.</p>
+          <label class="field">
+            <span>X OAuth client ID</span>
+            <input name="clientId" type="text" autocomplete="off" spellcheck="false" required>
+          </label>
+          <button id="save" type="submit" disabled>Save connection</button>
+        </form>
+        <div id="redirect" class="redirect stack" hidden>
+          <p class="hint">Add this redirect URI to your public OAuth 2.0 app in X.</p>
+          <code id="redirect-url"></code>
+          <button id="copy-redirect" type="button">Copy redirect URI</button>
+        </div>
+        <div class="button-row">
+          <button id="connect-x" class="primary" type="button" disabled>Connect X</button>
+          <button id="disconnect-x" type="button" hidden>Disconnect X</button>
+        </div>
+      </div>
+    </details>
+  </main>
+</body>
+</html>
