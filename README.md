@@ -40,7 +40,7 @@ Publish feature branches to `karthicksakkaravarti/ContentManager` (local remote 
 
 1. In the local VS Code workspace, fetch `production` and start each new branch from `production/main`.
 2. Commit the changes and push the feature branch to `origin`.
-3. Open a pull request from the personal feature branch into `main` on the Content Manager fork. After its preview checks pass, merge the pull request while signed in as the Content Manager owner. Vercel deploys that merge. [GitHub fork comparisons](https://docs.github.com/en/pull-requests/how-tos/commit-changes/comparing-commits#comparing-across-forks) · [Vercel Git deployments](https://vercel.com/docs/git)
+3. Open a pull request from the personal feature branch into `main` on the Content Manager fork. Review the changes and test results. Vercel may ask the owner to authorize a cross-fork preview. Merge the pull request while signed in as the Content Manager owner, which triggers the production deployment. [GitHub fork comparisons](https://docs.github.com/en/pull-requests/how-tos/commit-changes/comparing-commits#comparing-across-forks) · [Vercel Git deployments](https://vercel.com/docs/git)
 
 ### First-time environment setup
 
