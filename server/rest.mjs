@@ -58,8 +58,9 @@ export async function handleRest(request, { auth, store }, env = process.env) {
     }
 
     const draftPath = /^\/api\/drafts\/([^/]+)$/.exec(path);
+    const profileDraftsPath = /^\/api\/profiles\/([^/]+)\/drafts(\/archive)?$/.exec(path);
     const pendingWidget = path === "/api/widget/pending";
-    if (path !== "/api/profiles" && path !== "/api/drafts" && !draftPath && !pendingWidget) {
+    if (path !== "/api/profiles" && path !== "/api/drafts" && !draftPath && !profileDraftsPath && !pendingWidget) {
       throw new AppError(404, "not_found", "Endpoint not found.");
     }
     const actor = await authenticateMobile(auth, token(request), env);
@@ -71,6 +72,14 @@ export async function handleRest(request, { auth, store }, env = process.env) {
       if (request.method === "GET") return json({ profiles: await store.listProfiles(actor) });
       if (request.method === "POST") return json({ profile: await store.createProfile(actor, await input(request)) }, 201);
       return methods("GET, POST");
+    }
+    if (profileDraftsPath) {
+      const archive = Boolean(profileDraftsPath[2]);
+      const method = archive ? "POST" : "DELETE";
+      if (request.method !== method) return methods(method);
+      const profileID = uuid(profileDraftsPath[1], "profile_id");
+      const count = await store.manageProfileDrafts(actor, profileID, archive ? "archive" : "delete");
+      return json({ count });
     }
     if (draftPath) {
       const id = uuid(draftPath[1]);

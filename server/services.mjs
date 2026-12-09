@@ -193,6 +193,16 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
       if (!row) throw noDraft();
       return row;
     },
+    async manageProfileDrafts(actor, profileID, operation) {
+      const count = await call("/rest/v1/rpc/cm_manage_profile_drafts", {
+        method: "POST", token: actor.token, body: { target_profile_id: uuid(profileID, "profile_id"), operation },
+      });
+      if (count === null) throw new AppError(404, "not_found", "Profile not found.");
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new AppError(503, "service_unavailable", "The data service returned an invalid draft count.");
+      }
+      return count;
+    },
   };
   return { auth, store };
 }
