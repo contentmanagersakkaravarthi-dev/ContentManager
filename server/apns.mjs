@@ -18,6 +18,10 @@ function encode(value) {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
 
+function alertText(value) {
+  return typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
+}
+
 export function createReadyPushSender(env, { connectSession = connect, now = Date.now } = {}) {
   if (!readyPushConfigured(env)) return async () => "skipped";
 
@@ -52,13 +56,17 @@ export function createReadyPushSender(env, { connectSession = connect, now = Dat
     return next;
   }
 
-  return async ({ token, deviceID, draft }) => {
+  return async ({ token, deviceID, draft, profileName }) => {
     if (!deviceToken.test(token) || !uuid.test(deviceID) ||
         !uuid.test(draft?.id) || !uuid.test(draft?.profile_id)) return "skipped";
     const seconds = Math.floor(now() / 1000);
+    const profile = alertText(profileName);
     const payload = {
       aps: {
-        alert: { title: "New draft ready", body: "Open Content Manager to review it." },
+        alert: {
+          title: profile ? `New draft in ${profile}` : "New draft ready",
+          body: alertText(draft.title) || "Open Content Manager to review it.",
+        },
         sound: "default",
       },
       url: `contentmanager://pending/${draft.profile_id}/${draft.id}`,
