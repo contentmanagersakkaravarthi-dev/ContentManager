@@ -1,3 +1,11 @@
-Explore the example inbox, open the model-card draft and use Share draft with image. Check the preview for its image, cancel sharing and confirm the draft is still Ready.
+Open a profile and check that it initially shows only Ready posts. A full right swipe on a text draft in an X profile opens the X composer with the post text and source link. For an X draft with an image, the swipe opens its sharing controls. In other profiles a full right swipe opens the iOS share sheet.
 
-Sign in to your own workspace with its URL and email code. Use ChatGPT to save a draft, refresh the iPhone inbox, and compare the text, source link and image. Open X with the text and source link or choose LinkedIn in the iOS share sheet. Verify the destination account and finish posting there. After posting, mark the draft shared and confirm it appears under Shared.
+A full left swipe moves a post straight to Archived. A short left swipe reveals Archive. In Archived, swipe left and use Restore to Ready.
+
+In the example X profile, open Manage drafts. Try Archive all drafts and cancel first, then confirm and check that Ready and Shared drafts moved to Archived. Try Delete all drafts on the example profile and cancel first, then confirm and check that all three tabs are empty. Open the example LinkedIn profile and check that its draft is still there.
+
+Open an X draft with an image and tap Save image & open X. Allow Content Manager to add to Photos. Check that X opens with the draft text and the saved image is available in X’s photo picker. Cancel and return to Content Manager. Verify that the image is still visible and the draft stays Ready. Use Share draft with image to check the iOS share sheet. After posting through the direct X composer, return to Content Manager and use Mark as shared.
+
+Add the Content Manager widget to your iPhone Home Screen. Check the Ready total, then try the medium or large size for profile names and recent titles. Tap a profile or draft to open it in the app. Mark the draft Shared, then check that it disappears from Pending to Share after the widget updates.
+
+In Profiles, open Connection and help and choose Turn on Ready draft alerts. Allow alerts in iOS, put Content Manager in the background, and save a fresh test draft in a test profile. Check that the notification shows the profile name and draft title. Tap it to open the matching draft. Send the same draft request again to check that only one alert was delivered. Turn alerts off from the connection menu.

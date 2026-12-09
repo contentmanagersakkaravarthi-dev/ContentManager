@@ -2,24 +2,31 @@ import SwiftUI
 
 @main
 struct ContentManagerApp: App {
-    @StateObject private var workspace = Workspace()
+    @StateObject private var store = ContentStore()
+    @UIApplicationDelegateAdaptor(ReadyDraftNotifications.self) private var notifications
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if workspace.session != nil || workspace.isExample {
+                if store.connection != nil || store.isExample {
                     DraftInbox()
                 } else {
-                    SignIn()
+                    Connect()
                 }
             }
-            .environmentObject(workspace)
+            .environmentObject(store)
+            .environmentObject(notifications)
+            .onReceive(store.$connection) { notifications.useConnection($0) }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { notifications.refresh() }
+            }
             .preferredColorScheme(.dark)
             .tint(Ink.accent)
-            .alert("Workspace", isPresented: Binding(get: { workspace.errorMessage != nil },
-                                                    set: { if !$0 { workspace.errorMessage = nil } })) {
-                Button("OK") { workspace.errorMessage = nil }
-            } message: { Text(workspace.errorMessage ?? "") }
+            .alert("Content Manager", isPresented: Binding(get: { store.errorMessage != nil },
+                                                    set: { if !$0 { store.errorMessage = nil } })) {
+                Button("OK") { store.errorMessage = nil }
+            } message: { Text(store.errorMessage ?? "") }
         }
     }
 }

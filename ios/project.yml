@@ -15,6 +15,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: "$(CM_TEAM_ID)"
     CM_BUNDLE_ID: local.contentmanager.inbox
+    CM_WIDGET_APP_GROUP: "group.$(CM_BUNDLE_ID)"
+    CM_WIDGET_KEYCHAIN_GROUP: "$(AppIdentifierPrefix)$(CM_BUNDLE_ID).widget-keychain"
     CM_BUILD_NUMBER: "1"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "$(CM_BUILD_NUMBER)"
@@ -24,12 +26,45 @@ targets:
     platform: iOS
     sources:
       - path: ContentManager
+      - path: Shared
+    dependencies:
+      - target: ContentManagerWidget
+        embed: true
+        link: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(CM_BUNDLE_ID)"
         INFOPLIST_FILE: Config/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/ContentManager.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES
+        TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Debug:
+          CM_APNS_ENVIRONMENT: development
+        Release:
+          CM_APNS_ENVIRONMENT: production
+    attributes:
+      SystemCapabilities:
+        com.apple.Push:
+          enabled: 1
+  ContentManagerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ContentManagerWidget
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(CM_BUNDLE_ID).widget"
+        INFOPLIST_FILE: Config/WidgetInfo.plist
+        CODE_SIGN_ENTITLEMENTS: Config/ContentManagerWidget.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1"
+    scheme:
+      environmentVariables:
+        _XCWidgetKind: PendingDraftsWidget
   ContentManagerUITests:
     type: bundle.ui-testing
     platform: iOS

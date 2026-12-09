@@ -10,8 +10,17 @@
   <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).pending</string>
+    <key>CFBundleURLSchemes</key><array><string>contentmanager</string></array>
+  </dict></array>
   <key>ContentManagerServerURL</key><string>$(CM_SERVER_URL)</string>
+  <key>ContentManagerAPNSEnvironment</key><string>$(CM_APNS_ENVIRONMENT)</string>
+  <key>ContentManagerWidgetAppGroup</key><string>$(CM_WIDGET_APP_GROUP)</string>
+  <key>ContentManagerWidgetKeychainGroup</key><string>$(CM_WIDGET_KEYCHAIN_GROUP)</string>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>LSRequiresIPhoneOS</key><true/>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>Save a draft image to Photos so you can attach it in X.</string>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
   <key>UILaunchScreen</key><dict/>
   <key>UISupportedInterfaceOrientations</key><array>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import next from "next";
 import { transportForTest } from "./http-transport.mjs";
-import { config, runWorkflow, supabaseFixture } from "./workflow-fixture.mjs";
+import { config, runKeyWorkflow, runWorkflow, supabaseFixture } from "./workflow-fixture.mjs";
 
 test("built Next.js serves public pages, static assets, discovery and private route challenges", async t => {
   const origin = config.PUBLIC_BASE_URL;
@@ -47,6 +47,9 @@ test("built Next.js serves public pages, static assets, discovery and private ro
     assert.equal((await get("/missing")).status, 404);
     await t.test("the compiled host completes the MCP-to-mobile workflow with simulated Supabase", async () => {
       await runWorkflow(request, fixture);
+    });
+    await t.test("the compiled host accepts app and private MCP keys with simulated Supabase", async () => {
+      await runKeyWorkflow(request, fixture);
     });
   } finally {
     await app.close();

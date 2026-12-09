@@ -1,8 +1,33 @@
 # Connect ChatGPT to Content Manager
 
-The MCP endpoint runs at `https://YOUR-DOMAIN/mcp`. Use the stable Vercel production domain for every connection. A preview deployment has a different audience.
+Use the private Streamable HTTP endpoint on your production domain. Its path contains the MCP key.
 
-## Configure the workspace
+```text
+https://YOUR-DEPLOYMENT/api/mcp/<MCP_SECRET>/mcp
+```
+
+1. Complete the Content Manager deployment and set `MCP_SECRET` as a production secret in Vercel. The credential uses `cm_mcp_` followed by 43 base64url characters.
+2. In the intended ChatGPT account, open **Plugins → Add custom MCP server**. Enter the private URL in **Server URL**, choose **No authentication** and create the plugin. The key in the URL authorizes requests. Keep the full URL in the private connector settings and your password manager.
+3. Connect the iPhone with the separate `APP_API_KEY`. Use it in the iPhone app’s **Application API key** field.
+
+If a custom GPT offers the connected Content Manager app under **Capabilities → Apps**, select it there. Use the connector from a regular ChatGPT conversation to test first.
+
+## Verify the connection
+
+Create a profile for your X handle on iPhone or in ChatGPT. Ask ChatGPT to list profiles, save a short test draft to that profile, and report the returned draft ID. On iPhone open the same profile, refresh its posts and open the matching title. Only the owner can mark a draft shared. The receipt from the MCP tool establishes that the draft exists.
+
+| Tool | Effect |
+| --- | --- |
+| `list_profiles`, `create_profile` | Find or add named destinations, with a platform and handle |
+| `import_image` | Import an attached ChatGPT image and return an image URL for the draft |
+| `create_draft` | Save a title, body, optional source link and optional image link under one profile |
+| `list_drafts`, `get_draft` | Browse or verify saved items. Use the returned cursor for another page |
+
+Supply a stable `request_id` for a scheduled slot, for example `ai-x/2026-12-01T09Z`. A retry with the same fields returns the original draft. A retry with new copy under an existing key returns a conflict. See [hourly scheduling](scheduling.md) for an example prompt and a scheduled-run acceptance check.
+
+## Existing OAuth connections
+
+The `/mcp` route remains available to existing OAuth clients. Configure its binding and access-token hook when maintaining one of those connections.
 
 1. Apply the supplied Supabase migrations in numeric order. Set the mobile owner and invite the corresponding user as described in the project README.
 2. Open Supabase Authentication → URL Configuration. Set Site URL to the Vercel origin. In Authentication → OAuth Server, enable OAuth 2.1 and set Authorization Path to `/oauth/consent`. Use asymmetric signing keys for the project. Keep dynamic client registration disabled for this single-client workspace.
@@ -22,22 +47,7 @@ set client_id = excluded.client_id, resource = excluded.resource;
 
 The issuer publishes OpenID discovery at `https://YOUR-PROJECT.supabase.co/auth/v1/.well-known/openid-configuration`. The MCP server publishes protected-resource metadata at `/.well-known/oauth-protected-resource/mcp`. A tokenless POST to `/mcp` returns an HTTP 401 with that metadata address in the Bearer challenge.
 
-## Verify the connection
-
-Ask ChatGPT to list profiles, create a profile for your X handle, then save a short test draft to it. Ask for the returned draft ID. Sign in on the phone, refresh the inbox and open that title. Only the owner can mark a draft shared. The receipt from the MCP tool establishes that the draft exists.
-
-| Tool | Effect |
-| --- | --- |
-| `list_profiles`, `create_profile` | Find or add named destinations, with a platform and handle |
-| `import_image` | Import an attached ChatGPT image and return an image URL for the draft |
-| `create_draft` | Save a title, body, optional source link and optional image link under one profile |
-| `list_drafts`, `get_draft` | Browse or verify saved items. Use the returned cursor for another page |
-
-Supply a stable `request_id` for a scheduled slot, for example `ai-x/2026-12-01T09Z`. A retry with the same fields returns the original draft. A retry with new copy under an existing key returns a conflict. See [hourly scheduling](scheduling.md) for an example prompt and a scheduled-run acceptance check.
-
 ## References
 
-- [OpenAI MCP authentication and callback registration](https://developers.openai.com/plugins/build/auth)
-- [Supabase OAuth setup and consent](https://supabase.com/docs/guides/auth/oauth-server/getting-started)
-- [Supabase OAuth token audiences and row-level security](https://supabase.com/docs/guides/auth/oauth-server/token-security)
-- [MCP Streamable HTTP transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+- [Add a custom MCP server to ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+- [Create and configure a GPT](https://help.openai.com/en/articles/8554397-creating-and-editing-gpts)

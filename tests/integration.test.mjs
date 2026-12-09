@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { handleRequest } from "../server/app.mjs";
-import { config, runWorkflow, samplePost, supabaseFixture } from "./workflow-fixture.mjs";
+import { config, runKeyWorkflow, runWorkflow, samplePost, supabaseFixture } from "./workflow-fixture.mjs";
 
 test("MCP creates one durable draft, iPhone OTP reads it, and only an explicit status update marks it shared", async (t) => {
   const fixture = supabaseFixture();
@@ -57,4 +57,10 @@ test("the workflow crosses an HTTP socket using the MCP and mobile endpoints", a
     }
   });
   await runWorkflow(await transportForTest(server, t), fixture);
+});
+
+test("iPhone and private MCP keys share owner data without email or MCP OAuth configuration", async () => {
+  const fixture = supabaseFixture();
+  const env = { ...config, MCP_CLIENT_ID: undefined };
+  await runKeyWorkflow((path, init) => handleRequest(new Request(config.PUBLIC_BASE_URL + path, init), fixture.services, env), fixture);
 });
