@@ -150,9 +150,14 @@ export function createServices(env, { fetchImpl = globalThis.fetch, sendNotifica
     try {
       const actor = await auth.authenticateOwner();
       const devices = await call("/rest/v1/rpc/cm_push_targets", { token: actor.token, timeoutMs: 2500 });
+      if (!devices.length) return;
+      const profiles = await table(actor, "profiles", {
+        select: "name", id: `eq.${draft.profile_id}`, owner_id: `eq.${actor.id}`,
+      }, { timeoutMs: 2500 }).catch(() => []);
+      const profileName = profiles?.[0]?.name;
       for (let offset = 0; offset < devices.length; offset += 4) {
         await Promise.allSettled(devices.slice(offset, offset + 4).map(async device => {
-          const outcome = await sendNotification({ token: device.token, deviceID: device.device_id, draft, env });
+          const outcome = await sendNotification({ token: device.token, deviceID: device.device_id, draft, env, profileName });
           if (outcome === "invalid-token" && device.revision) {
             await removePushDevice(actor, device.device_id, device.revision);
           }
