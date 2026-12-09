@@ -25,7 +25,7 @@ export async function draftPage(store, actor, input = {}) {
   return { drafts, next_cursor };
 }
 
-export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
+export function createServices(env, { fetchImpl = globalThis.fetch, sendNotification, deferNotification } = {}) {
   const { SUPABASE_URL: endpoint, SUPABASE_ANON_KEY: key, OWNER_EMAIL: configuredOwner } = env;
   if (!endpoint || !key || !configuredOwner) throw new AppError(503, "not_configured", "Content Manager is not configured.");
   const base = new URL(endpoint);
@@ -37,11 +37,11 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
   let ownerSession;
   let ownerSignIn;
 
-  async function call(path, { method = "GET", token, body, headers = {}, authRequest = false } = {}) {
+  async function call(path, { method = "GET", token, body, headers = {}, authRequest = false, timeoutMs = 12000 } = {}) {
     let res;
     try {
       res = await fetchImpl(new URL(path, base), {
-        method, redirect: "error", signal: AbortSignal.timeout(12000),
+        method, redirect: "error", signal: AbortSignal.timeout(timeoutMs),
         headers: {
           apikey: key, Accept: "application/json",
           ...(token && { Authorization: `Bearer ${token}` }),
@@ -139,6 +139,28 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
     return call(`/rest/v1/${name}?${new URLSearchParams(params)}`, { ...options, token: actor.token });
   }
 
+  function removePushDevice(actor, deviceID, revision = null) {
+    return call("/rest/v1/rpc/cm_remove_push_device", {
+      method: "POST", token: actor.token, timeoutMs: 2500,
+      body: { target_device_id: uuid(deviceID, "device_id"), expected_revision: revision },
+    });
+  }
+
+  async function deliverReadyNotification(draft) {
+    try {
+      const actor = await auth.authenticateOwner();
+      const devices = await call("/rest/v1/rpc/cm_push_targets", { token: actor.token, timeoutMs: 2500 });
+      for (let offset = 0; offset < devices.length; offset += 4) {
+        await Promise.allSettled(devices.slice(offset, offset + 4).map(async device => {
+          const outcome = await sendNotification({ token: device.token, deviceID: device.device_id, draft, env });
+          if (outcome === "invalid-token" && device.revision) {
+            await removePushDevice(actor, device.device_id, device.revision);
+          }
+        }));
+      }
+    } catch { /* Device delivery is best effort after the draft has been saved. */ }
+  }
+
   const store = {
     listProfiles(actor) {
       return table(actor, "profiles", { select: profileFields, order: "created_at.asc,id.asc" });
@@ -146,6 +168,18 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
     pendingWidget(actor) {
       return call("/rest/v1/rpc/cm_widget_pending", { token: actor.token });
     },
+    async registerPushDevice(actor, deviceID, deviceToken) {
+      if (typeof deviceToken !== "string" || deviceToken.length < 2 || deviceToken.length > 512 ||
+          deviceToken.length % 2 !== 0 || /[^a-f\d]/i.test(deviceToken)) {
+        invalid("Enter a valid push device token.");
+      }
+      if (!sendNotification) throw new AppError(503, "not_configured", "Draft notifications are unavailable.");
+      await call("/rest/v1/rpc/cm_register_push_device", {
+        method: "POST", token: actor.token,
+        body: { target_device_id: uuid(deviceID, "device_id"), device_token: deviceToken.toLowerCase() },
+      });
+    },
+    removePushDevice,
     async createProfile(actor, input) {
       const data = normalizeProfile(input);
       const rows = await table(actor, "profiles", { select: profileFields, on_conflict: "owner_id,platform,handle" }, {
@@ -163,7 +197,16 @@ export function createServices(env, { fetchImpl = globalThis.fetch } = {}) {
       const rows = await table(actor, "drafts", { select: draftFields, on_conflict: "owner_id,request_id" }, {
         method: "POST", body: data, headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
       });
-      if (rows[0]) return rows[0];
+      if (rows[0]) {
+        const draft = rows[0];
+        if (draft.status === "ready" && sendNotification) {
+          const deliver = () => deliverReadyNotification(draft);
+          if (deferNotification) {
+            try { deferNotification(deliver); } catch { /* The draft has already been saved. */ }
+          } else await deliver();
+        }
+        return draft;
+      }
       const [existing] = await table(actor, "drafts", { select: draftFields, request_id: `eq.${data.request_id}` });
       const fields = ["profile_id", "title", "body", "source_url", "image_url"];
       if (existing && fields.every(field => existing[field] === data[field])) return existing;

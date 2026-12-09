@@ -15,6 +15,10 @@ export function matchesMcpKey(presented, env) {
   return matches(presented, env.MCP_SECRET, mcpKey);
 }
 
+export function matchesAppKey(presented, env) {
+  return matches(presented, env.APP_API_KEY, appKey);
+}
+
 export function publishableKey(value) {
   if (typeof value !== "string") return false;
   if (value.startsWith("sb_publishable_")) return true;
@@ -27,7 +31,7 @@ export function publishableKey(value) {
 }
 
 export async function authenticateMobile(auth, token, env) {
-  if (matches(token, env.APP_API_KEY, appKey)) return auth.authenticateOwner();
+  if (matchesAppKey(token, env)) return auth.authenticateOwner();
   const actor = await auth.authenticate(token);
   if (actor.clientId != null) throw new AppError(403, "forbidden", "This endpoint is reserved for the iPhone app.");
   return actor;

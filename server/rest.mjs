@@ -1,6 +1,6 @@
 import { draftPage } from "./services.mjs";
 import { AppError, invalid, object, statusValue, uuid } from "./domain.mjs";
-import { authenticateMobile } from "./access.mjs";
+import { authenticateMobile, matchesAppKey } from "./access.mjs";
 
 function json(value, status = 200, extraHeaders = {}) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store", ...extraHeaders } });
@@ -59,9 +59,25 @@ export async function handleRest(request, { auth, store }, env = process.env) {
 
     const draftPath = /^\/api\/drafts\/([^/]+)$/.exec(path);
     const profileDraftsPath = /^\/api\/profiles\/([^/]+)\/drafts(\/archive)?$/.exec(path);
+    const pushDevicePath = /^\/api\/push\/devices\/([^/]+)$/.exec(path);
     const pendingWidget = path === "/api/widget/pending";
-    if (path !== "/api/profiles" && path !== "/api/drafts" && !draftPath && !profileDraftsPath && !pendingWidget) {
+    if (path !== "/api/profiles" && path !== "/api/drafts" && !draftPath && !profileDraftsPath && !pushDevicePath && !pendingWidget) {
       throw new AppError(404, "not_found", "Endpoint not found.");
+    }
+    if (pushDevicePath) {
+      if (!matchesAppKey(token(request), env)) {
+        throw new AppError(401, "unauthorized", "Connect Content Manager with your app access key.");
+      }
+      if (!["PUT", "DELETE"].includes(request.method)) return methods("PUT, DELETE");
+      const deviceID = uuid(pushDevicePath[1], "device_id");
+      const actor = await auth.authenticateOwner();
+      if (request.method === "PUT") {
+        const data = await input(request);
+        await store.registerPushDevice(actor, deviceID, data.token);
+      } else {
+        await store.removePushDevice(actor, deviceID);
+      }
+      return json({ ok: true });
     }
     const actor = await authenticateMobile(auth, token(request), env);
     if (pendingWidget) {
