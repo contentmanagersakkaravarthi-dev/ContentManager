@@ -146,10 +146,15 @@ final class ReadyDraftNotifications: NSObject, ObservableObject, UIApplicationDe
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let tap = PushTap(response.notification.request.content.userInfo) else { return }
-        await receive(tap)
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        let tap = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            ? PushTap(response.notification.request.content.userInfo) : nil
+        Task { @MainActor in
+            if let tap { receive(tap) }
+            // iOS can restore the app's UI as part of completing a notification response.
+            completionHandler()
+        }
     }
 
     private var permissionAllowsAlerts: Bool { permission == .authorized }
