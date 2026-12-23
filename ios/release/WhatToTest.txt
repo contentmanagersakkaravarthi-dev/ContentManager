@@ -1,4 +1,8 @@
-Open a profile and check that it initially shows only Ready posts. A full right swipe on a text draft in an X profile opens the X composer with the post text and source link. For an X draft with an image, the swipe opens its sharing controls. In other profiles a full right swipe opens the iOS share sheet.
+Open or swipe right on a long X draft. Check that each numbered part fits the 280-character limit. Tap Open first post in X, then return to Content Manager and tap Copy next part. In X, tap + and paste. Repeat for each part. If you’re posting one at a time, use the arrows to select the next part, tap Open as reply in X and paste the link to your previous post. Check that you’re replying to the correct post before publishing.
+
+Reopen the draft and check that it remembers your place. Confirm the full draft stays Ready until you choose Mark as shared on the final part.
+
+Open a profile and check that it initially shows only Ready posts. A full right swipe on a short text draft in an X profile opens the X composer with the post text and source link. For an X draft with an image, the swipe opens its sharing controls. In other profiles a full right swipe opens the iOS share sheet.
 
 A full left swipe moves a post straight to Archived. A short left swipe reveals Archive. In Archived, swipe left and use Restore to Ready.
 

@@ -544,14 +544,14 @@ private struct ProfileContent: View {
         if draft.status == .ready {
             let hasImage = DraftSharing.includesImage(draft, example: store.isExample)
             Button {
-                if profile.isX && hasImage {
+                if !profile.isX {
+                    draftToShare = draft
+                } else if hasImage || XThread.weight(of: draft.shareText) > 280 {
                     openDraft(draft)
-                } else if profile.isX {
-                    DraftSharing.openX(draft) { opened in
+                } else {
+                    DraftSharing.openX(draft.xComposer) { opened in
                         if !opened { store.errorMessage = "The X composer could not open." }
                     }
-                } else {
-                    draftToShare = draft
                 }
             } label: {
                 Label(profile.isX ? (hasImage ? "Share image to X" : "Share to X") : "Share",

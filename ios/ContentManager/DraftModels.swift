@@ -126,18 +126,34 @@ struct Draft: Codable, Identifiable, Hashable {
     }
 
     var xComposer: URL? {
+        let link = source?.absoluteString
+        return Self.xComposer(text: body, source: link.flatMap { body.contains($0) ? nil : $0 })
+    }
+
+    static func xComposer(text: String, replyingTo postID: String? = nil, source: String? = nil) -> URL? {
         var url = URLComponents()
         url.scheme = "https"
         url.host = "x.com"
         url.path = "/intent/tweet"
-        var query = [URLQueryItem(name: "text", value: body)]
-        if let source, !body.contains(source.absoluteString) {
-            query.append(URLQueryItem(name: "url", value: source.absoluteString))
-        }
+        var query = [URLQueryItem(name: "text", value: text)]
+        if let source { query.append(URLQueryItem(name: "url", value: source)) }
+        if let postID { query.append(URLQueryItem(name: "in_reply_to", value: postID)) }
         url.queryItems = query
         // Some form-style decoders interpret a literal plus as a space.
         url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return url.url
+    }
+
+    static func xPostID(from link: String) -> String? {
+        guard let url = webURL(link.trimmingCharacters(in: .whitespacesAndNewlines), httpsOnly: true),
+              let host = url.host?.lowercased(), url.port == nil,
+              ["x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"].contains(host)
+        else { return nil }
+        let path = url.pathComponents
+        guard path.count == 4, path[2] == "status",
+              path[1].range(of: #"^[a-zA-Z0-9_]{1,15}$"#, options: .regularExpression) != nil,
+              let id = UInt64(path[3]), id > 0, String(id) == path[3] else { return nil }
+        return path[3]
     }
 
     var date: Date? {
@@ -211,7 +227,13 @@ enum ExampleContent {
               sourceURL: nil, imageURL: nil, status: .shared,
               createdAt: "2026-01-13T09:30:00Z", updatedAt: "2026-01-13T10:00:00Z"),
         Draft(id: "example-4", profileID: "example-x", title: "Track the edits you repeat",
-              body: "If you make the same edits to AI drafts every week, write them down. Repeated corrections are a good starting point for clearer instructions and better examples.",
+              body: """
+              If you make the same edits to AI drafts every week, write them down. Repeated corrections are a good starting point for clearer instructions and better examples. Start with your last five drafts and look for a pattern.
+
+              Say you cut the opening paragraph every time. Compare an original opening with your final version. What changed? Maybe you replaced a general statement about the industry with one specific problem a reader faces at work.
+
+              Save that pair as an example. Ask for a new opening using the same approach, then see whether you still need to rewrite it. Keep the examples that save you time.
+              """,
               sourceURL: nil, imageURL: nil, status: .archived,
               createdAt: "2026-01-12T09:30:00Z", updatedAt: "2026-01-12T10:00:00Z")
     ]
