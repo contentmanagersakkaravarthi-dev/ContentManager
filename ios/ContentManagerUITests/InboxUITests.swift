@@ -1,6 +1,61 @@
 import XCTest
 
 final class InboxUITests: XCTestCase {
+    func testLongXDraftResumesAtCopiedPartAndWaitsForConfirmation() {
+        let app = openExample()
+        app.buttons["profiles.item.example-x"].tap()
+        app.buttons["Archived"].tap()
+        let draft = row("example-4", in: app)
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        drag(draft, from: 0.75, to: 0.43)
+        swipeAction("profile.restore.example-4", label: "Restore to Ready", in: app).tap()
+        app.buttons["Ready"].tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        drag(draft, from: 0.04, to: 0.96)
+
+        let thread = app.navigationBars["X thread"]
+        XCTAssertTrue(thread.waitForExistence(timeout: 5))
+        let position = app.staticTexts["thread.position"]
+        XCTAssertEqual(position.label, "Part 1 of 3")
+        XCTAssertTrue(app.staticTexts["thread.text"].label.hasPrefix("1/3 If you make"))
+        XCTAssertTrue(app.buttons["detail.openX"].exists)
+        XCTAssertFalse(app.buttons["detail.markShared"].exists)
+        screenshot("Thread-first-post", app)
+
+        app.buttons["thread.copyNext"].tap()
+        XCTAssertEqual(position.label, "Part 2 of 3")
+        XCTAssertTrue(app.staticTexts["thread.text"].label.hasPrefix("2/3 Say you cut"))
+        XCTAssertEqual(app.buttons["thread.copy"].label, "Part 2 copied")
+        XCTAssertFalse(app.buttons["detail.openX"].exists)
+        thread.buttons["X AI"].tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "Ready")
+        draft.tap()
+        XCTAssertTrue(thread.waitForExistence(timeout: 5))
+        XCTAssertEqual(position.label, "Part 2 of 3")
+        app.buttons["thread.reply"].tap()
+        let reply = app.alerts["Reply in X"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 4))
+        XCTAssertFalse(reply.buttons["Open reply"].isEnabled)
+        reply.textFields.firstMatch.tap()
+        reply.textFields.firstMatch.typeText("https://x.com/example/status/123")
+        XCTAssertTrue(reply.buttons["Open reply"].isEnabled)
+        reply.buttons["Cancel"].tap()
+
+        app.buttons["Previous part"].tap()
+        XCTAssertEqual(position.label, "Part 1 of 3")
+        app.buttons["Next part"].tap()
+        app.buttons["thread.copyNext"].tap()
+        XCTAssertEqual(position.label, "Part 3 of 3")
+        XCTAssertTrue(app.staticTexts["thread.text"].label.hasPrefix("3/3 Save that pair"))
+        XCTAssertFalse(app.buttons["thread.copyNext"].exists)
+        app.buttons["detail.markShared"].tap()
+        app.alerts["Mark draft as shared?"].buttons["Mark as shared"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["X AI"].waitForExistence(timeout: 5))
+        app.buttons["Shared"].tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+    }
+
     func testReadyFilterAndShareFromTheList() {
         let app = openExample()
         let profile = app.buttons["profiles.item.example-x"]

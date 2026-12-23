@@ -8,8 +8,8 @@ private struct SharePayload: Identifiable {
     let items: [Any]
     let actions: [UIActivity]
 
-    init(draft: Draft, image: UIImage? = nil, actions: [UIActivity] = []) {
-        items = image.map { [$0, draft.shareText] } ?? [draft.shareText]
+    init(text: String, image: UIImage? = nil, actions: [UIActivity] = []) {
+        items = image.map { [$0, text] } ?? [text]
         self.actions = actions
     }
 }
@@ -86,8 +86,8 @@ private struct SharePresenter: UIViewControllerRepresentable {
 }
 
 enum DraftSharing {
-    @MainActor static func openX(_ draft: Draft, completion: @escaping (Bool) -> Void) {
-        guard let url = draft.xComposer else {
+    @MainActor static func openX(_ composer: URL?, completion: @escaping (Bool) -> Void) {
+        guard let url = composer else {
             completion(false)
             return
         }
@@ -234,7 +234,7 @@ private struct ProfileDraftShare: ViewModifier {
     private func present(_ draft: Draft, image: UIImage? = nil) {
         let actions = draft.status == .ready ? [MarkDraftSharedActivity()] : []
         sharing = draft
-        payload = SharePayload(draft: draft, image: image, actions: actions)
+        payload = SharePayload(text: draft.shareText, image: image, actions: actions)
     }
 
     private func finish(_ result: ShareResult) {
@@ -293,6 +293,8 @@ enum ImageAttachment {
 struct DraftDetail: View {
     let draft: Draft
     let profile: ContentProfile?
+    private let parts: [String]
+    @AppStorage private var threadPosition: Int
     @EnvironmentObject private var store: ContentStore
     @Environment(\.dismiss) private var dismiss
     @State private var payload: SharePayload?
@@ -304,9 +306,25 @@ struct DraftDetail: View {
     @State private var statusPrompt: DraftStatus?
     @State private var changingStatus = false
     @State private var copied = false
+    @State private var showingReply = false
+    @State private var previousPostLink = ""
     @State private var error: String?
 
+    init(draft: Draft, profile: ContentProfile?) {
+        self.draft = draft
+        self.profile = profile
+        parts = profile?.isX == true ? XThread.parts(for: draft.shareText) : []
+        _threadPosition = AppStorage(wrappedValue: 0, "xThread.\(draft.profileID).\(draft.id).\(draft.updatedAt)")
+    }
+
     private var forX: Bool { profile?.isX == true }
+    private var isThread: Bool { parts.count > 1 }
+    private var partIndex: Int { parts.indices.contains(threadPosition) ? threadPosition : 0 }
+    private var shareText: String { forX ? parts[partIndex] : draft.shareText }
+    private var firstComposer: URL? {
+        guard let first = parts.first, XThread.weight(of: first) <= 280 else { return nil }
+        return first == draft.shareText ? draft.xComposer : Draft.xComposer(text: first)
+    }
     private var photoRequested: Bool { DraftSharing.includesImage(draft, example: store.isExample) }
     private var imageAvailable: Bool { image != nil }
     private var canShareAttachment: Bool { !photoRequested || imageAvailable }
@@ -322,52 +340,14 @@ struct DraftDetail: View {
                         .font(.subheadline).foregroundStyle(Ink.sub)
                         .accessibilityIdentifier("detail.metadata")
                 }
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(draft.body).font(.body).lineSpacing(5).textSelection(.enabled)
-                    if let source = draft.source {
-                        Link(destination: source) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "link")
-                                Text(source.host ?? "View source").lineLimit(1)
-                                Image(systemName: "arrow.up.right").font(.caption2)
-                            }.font(.subheadline.weight(.medium))
-                        }.accessibilityLabel("Open source " + (source.host ?? "link"))
-                    }
-                    if photoRequested { attachment }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18).background(Ink.paper, in: RoundedRectangle(cornerRadius: 17))
-
-                VStack(alignment: .leading, spacing: 11) {
-                    if forX && !photoRequested {
-                        xButton(primary: true)
-                        shareButton(title: "Share to another app", primary: false)
-                    } else if forX {
-                        saveImageAndOpenXButton
-                        Text("In X, tap the photo icon and choose the saved image from Recents.")
-                            .font(.footnote).foregroundStyle(Ink.sub)
-                        shareButton(title: "Share draft with image", primary: false)
-                        xButton(primary: false)
-                    } else {
-                        shareButton(title: photoRequested ? "Share draft with image" : "Share draft", primary: true)
-                        if photoRequested && !canShareAttachment {
-                            Button("Share text only") { presentShare() }
-                                .buttonStyle(ActionButtonStyle(primary: false))
-                        }
-                        Text("Choose a destination in the iOS share sheet. If the app leaves out the caption, copy the text and paste it there.")
-                            .font(.footnote).foregroundStyle(Ink.sub)
-                    }
-                    Button {
-                        UIPasteboard.general.string = draft.shareText
-                        copied = true
-                    } label: {
-                        Label(copied ? "Text copied" : "Copy post text",
-                              systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .font(.subheadline.weight(.medium))
-                    }.padding(.vertical, 8)
+                if isThread {
+                    threadPanel
+                } else {
+                    originalDraft
+                    shareActions
                 }
 
-                if draft.status == .ready {
+                if draft.status == .ready && (!isThread || partIndex == parts.count - 1) {
                     Divider().overlay(Ink.line)
                     Button { statusPrompt = .shared } label: {
                         Label("Mark as shared", systemImage: "checkmark.circle")
@@ -380,10 +360,23 @@ struct DraftDetail: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
         .background(Ink.canvas.ignoresSafeArea()).foregroundStyle(Ink.text)
-        .navigationTitle("Draft").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(isThread ? "X thread" : "Draft").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if isThread {
+                        Button("Share full draft…", systemImage: "square.and.arrow.up") {
+                            payload = SharePayload(text: draft.shareText, image: image)
+                        }
+                        .disabled(!canShareAttachment)
+                        Button("Copy full draft", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = draft.shareText
+                            copied = false
+                        }
+                        if partIndex > 0 {
+                            Button("Go to first part", systemImage: "backward.end") { selectPart(0) }
+                        }
+                    }
                     if draft.status != .archived {
                         Button("Archive draft") { statusPrompt = .archived }
                     }
@@ -391,7 +384,7 @@ struct DraftDetail: View {
                         Button("Move to ready") { statusPrompt = .ready }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("Draft options").disabled(changingStatus)
+                .accessibilityLabel("Draft options").disabled(changingStatus || savingImageToPhotos)
             }
         }
         .background(SharePresenter(payload: $payload, onFinish: finishSharing).frame(width: 0, height: 0))
@@ -403,18 +396,184 @@ struct DraftDetail: View {
                 if !Task.isCancelled { image = item }
             } catch { if !Task.isCancelled { imageError = true } }
         }
+        .alert("Reply in X", isPresented: $showingReply) {
+            TextField("https://x.com/…/status/…", text: $previousPostLink)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Open reply") {
+                guard let postID = Draft.xPostID(from: previousPostLink) else { return }
+                DraftSharing.openX(Draft.xComposer(text: shareText, replyingTo: postID), completion: didOpenX)
+            }
+            .disabled(Draft.xPostID(from: previousPostLink) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Paste the link to your previous X post to open this part as a reply.")
+        }
         .alert(promptTitle, isPresented: Binding(get: { statusPrompt != nil },
                                                set: { if !$0 { statusPrompt = nil } }), presenting: statusPrompt) { status in
             Button(status == .shared ? "Mark as shared" : "Confirm") { Task { await change(status) } }
                 .accessibilityIdentifier(status == .shared ? "detail.confirmShared" : "detail.confirmStatus")
             Button("Cancel", role: .cancel) {}
         } message: { status in
-            if status == .shared { Text("Confirm that you finished posting this draft in the destination app.") }
-            else { Text("This draft will move to " + status.title.lowercased() + ".") }
+            if status == .shared {
+                Text(isThread ? "Confirm that you posted every part of this thread in X." : "Confirm that you finished posting this draft in the destination app.")
+            } else { Text("This draft will move to " + status.title.lowercased() + ".") }
         }
         .alert("Draft", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
+    }
+
+    private var originalDraft: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(draft.body).font(.body).lineSpacing(5).textSelection(.enabled)
+            if let source = draft.source {
+                Link(destination: source) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "link")
+                        Text(source.host ?? "View source").lineLimit(1)
+                        Image(systemName: "arrow.up.right").font(.caption2)
+                    }.font(.subheadline.weight(.medium))
+                }.accessibilityLabel("Open source " + (source.host ?? "link"))
+            }
+            if photoRequested { attachment }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18).background(Ink.paper, in: RoundedRectangle(cornerRadius: 17))
+    }
+
+    private var shareActions: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            if forX && firstComposer == nil {
+                Text("One character sequence is too long for an X post. Copy the draft to edit it before posting.")
+                    .font(.footnote).foregroundStyle(Ink.sub)
+            } else if forX && !photoRequested {
+                xButton(primary: true)
+                shareButton(title: "Share to another app", primary: false)
+            } else if forX {
+                saveImageAndOpenXButton
+                Text("In X, tap the photo icon and choose the saved image from Recents.")
+                    .font(.footnote).foregroundStyle(Ink.sub)
+                shareButton(title: "Share draft with image", primary: false)
+                xButton(primary: false)
+            } else {
+                shareButton(title: photoRequested ? "Share draft with image" : "Share draft", primary: true)
+                if photoRequested && !canShareAttachment {
+                    Button("Share text only") { presentShare() }
+                        .buttonStyle(ActionButtonStyle(primary: false))
+                }
+                Text("Choose a destination in the iOS share sheet. If the app leaves out the caption, copy the text and paste it there.")
+                    .font(.footnote).foregroundStyle(Ink.sub)
+            }
+            Button {
+                UIPasteboard.general.string = draft.shareText
+                copied = true
+            } label: {
+                Label(copied ? "Text copied" : "Copy post text",
+                      systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .font(.subheadline.weight(.medium))
+            }.padding(.vertical, 8)
+        }
+    }
+
+    private var threadPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Button { selectPart(partIndex - 1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Previous part")
+                    .disabled(partIndex == 0)
+                    .opacity(partIndex == 0 ? 0.3 : 1)
+                    Spacer()
+                    Text("Part \(partIndex + 1) of \(parts.count)")
+                        .font(.headline.monospacedDigit())
+                        .accessibilityIdentifier("thread.position")
+                    Spacer()
+                    Button { selectPart(partIndex + 1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Next part")
+                    .disabled(partIndex == parts.count - 1)
+                    .opacity(partIndex == parts.count - 1 ? 0.3 : 1)
+                }
+                .padding(.horizontal, -10)
+                ProgressView(value: Double(partIndex + 1), total: Double(parts.count))
+                    .accessibilityHidden(true)
+                Text(verbatim: shareText)
+                    .font(.body).lineSpacing(4).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("thread.text")
+                HStack {
+                    Button { copyPart(at: partIndex) } label: {
+                        Label(copied ? "Part \(partIndex + 1) copied" : "Copy part \(partIndex + 1)",
+                              systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("thread.copy")
+                    Spacer()
+                    Text("\(XThread.weight(of: shareText)) / 280")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(Ink.sub)
+                        .accessibilityIdentifier("thread.count")
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 6)
+            .background(Ink.paper, in: RoundedRectangle(cornerRadius: 17))
+
+            if partIndex == 0 {
+                if photoRequested {
+                    saveImageAndOpenXButton
+                    Text("Choose the saved image from Recents on your first post in X.")
+                        .font(.footnote).foregroundStyle(Ink.sub)
+                }
+                xButton(primary: !photoRequested)
+            }
+
+            if partIndex + 1 < parts.count {
+                Button {
+                    copyPart(at: partIndex + 1)
+                } label: {
+                    Label("Copy next part", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(ActionButtonStyle(primary: partIndex > 0))
+                .accessibilityIdentifier("thread.copyNext")
+            }
+            Text("In X, tap + and paste each next part. If you’ve already posted, reply to your last post instead.")
+                .font(.footnote).foregroundStyle(Ink.sub)
+            if partIndex > 0 {
+                Button {
+                    previousPostLink = ""
+                    showingReply = true
+                } label: {
+                    Label("Open as reply in X", systemImage: "arrowshape.turn.up.left")
+                }
+                .buttonStyle(ActionButtonStyle(primary: false))
+                .accessibilityIdentifier("thread.reply")
+            }
+            if partIndex == 0 && photoRequested {
+                attachment
+                shareButton(title: "Share first part with image", primary: false)
+            }
+            DisclosureGroup("Full draft") {
+                Text(draft.shareText).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+            }
+            .font(.subheadline)
+        }
+        .disabled(savingImageToPhotos || changingStatus)
+    }
+
+    private func selectPart(_ index: Int) {
+        guard parts.indices.contains(index) else { return }
+        threadPosition = index
+        copied = false
+    }
+
+    private func copyPart(at index: Int) {
+        guard parts.indices.contains(index) else { return }
+        threadPosition = index
+        UIPasteboard.general.string = parts[index]
+        copied = true
     }
 
     private var promptTitle: String {
@@ -442,9 +601,10 @@ struct DraftDetail: View {
 
     private func xButton(primary: Bool) -> some View {
         Button {
-            DraftSharing.openX(draft, completion: didOpenX)
+            DraftSharing.openX(firstComposer, completion: didOpenX)
         } label: {
-            Label(photoRequested ? "Open X with text only" : "Open X composer", systemImage: "arrow.up.right")
+            Label(photoRequested ? "Open X with text only" : (isThread ? "Open first post in X" : "Open X composer"),
+                  systemImage: "arrow.up.right")
         }
         .buttonStyle(ActionButtonStyle(primary: primary))
         .disabled(savingImageToPhotos)
@@ -455,7 +615,7 @@ struct DraftDetail: View {
         Button {
             guard let image, !savingImageToPhotos else { return }
             if savedImageToPhotos {
-                DraftSharing.openX(draft, completion: didOpenX)
+                DraftSharing.openX(firstComposer, completion: didOpenX)
                 return
             }
             savingImageToPhotos = true
@@ -464,7 +624,7 @@ struct DraftDetail: View {
                 do {
                     try await DraftSharing.saveImageToPhotos(image)
                     savedImageToPhotos = true
-                    DraftSharing.openX(draft, completion: didOpenX)
+                    DraftSharing.openX(firstComposer, completion: didOpenX)
                 } catch PhotoSaveError.accessDenied {
                     error = "Allow Content Manager to add photos in Settings, or use Share draft with image."
                 } catch {
@@ -496,15 +656,15 @@ struct DraftDetail: View {
     }
 
     private func presentShare(image: UIImage? = nil) {
-        payload = SharePayload(draft: draft, image: image)
+        payload = SharePayload(text: shareText, image: image)
     }
 
     private func didOpenX(_ opened: Bool) {
-        if !opened { error = "The X composer could not open. Use the share sheet or copy the post text." }
+        if !opened { error = "The X composer could not open. Copy the text and paste it into X." }
     }
 
     private func finishSharing(_ result: ShareResult) {
-        guard result.shouldMarkShared(draft, profile: profile) else { return }
+        guard !isThread, result.shouldMarkShared(draft, profile: profile) else { return }
         Task { await change(.shared, afterSharing: true) }
     }
 
@@ -512,7 +672,11 @@ struct DraftDetail: View {
         guard !changingStatus else { return }
         changingStatus = true
         defer { changingStatus = false }
-        do { try await store.setStatus(status, for: draft, afterSharing: afterSharing); dismiss() }
+        do {
+            try await store.setStatus(status, for: draft, afterSharing: afterSharing)
+            if isThread { threadPosition = 0 }
+            dismiss()
+        }
         catch { self.error = error.localizedDescription }
     }
 }
